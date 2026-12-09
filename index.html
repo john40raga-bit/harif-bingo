@@ -1,646 +1,414 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Harif Bingo</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Bingo</title>
+<script src="/socket.io/socket.io.js"></script>
 <style>
-:root {
-  --hall: #14091f;
-  --hall-2: #26143a;
-  --plum: #1b0e2b;
-  --paper: #fbf7ee;
-  --ink: #1a1024;
-  --mute: #b3a6cc;
-  --dab: #e6258f;
-  --gold: #e3b85a;
-  --gold-d: #8f6b1f;
-  --b: #2f6bff; --i: #ee3d48; --n: #e3b85a; --g: #1fa971; --o: #a65cf5;
-  --display: "Cinzel", Georgia, "Times New Roman", serif;
-  --body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --goldfill: linear-gradient(180deg, #f3d686, #c9992f);
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; min-height: 100%; }
-body { background: var(--hall); color: #fff; font-family: var(--body); font-size: 16px; line-height: 1.4; }
-.hidden { display: none !important; }
-button, input, select { font: inherit; }
-:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
-.gold { background: linear-gradient(180deg, #f9e8ae, #dcb04c 55%, #9c7424); -webkit-background-clip: text; background-clip: text; color: transparent; }
-
-/* balls */
-.ball { --sz: 60px; width: var(--sz); height: var(--sz); border-radius: 50%; background: var(--c); display: grid; place-items: center; flex: none; box-shadow: inset 0 -4px 0 rgba(0,0,0,.18); }
-.disc { width: 64%; height: 64%; border-radius: 50%; background: #fff; color: var(--ink); display: grid; place-content: center; text-align: center; line-height: 1; }
-.disc small { font-weight: 800; font-size: calc(var(--sz) * .16); }
-.disc b { font-family: var(--display); font-weight: 700; font-size: calc(var(--sz) * .3); }
-.ball.drop { animation: drop .7s cubic-bezier(.3,1.5,.5,1) backwards; }
-@keyframes drop { from { transform: translateY(-120px) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
-
-/* shared form bits */
-.btn { border: 0; cursor: pointer; border-radius: 12px; padding: 13px 22px; font-weight: 800; font-size: 17px; background: var(--goldfill); color: #1a1005; }
-.btn:disabled { opacity: .45; cursor: not-allowed; }
-.btn.alt { background: transparent; color: #fff; box-shadow: inset 0 0 0 2px var(--mute); }
-.btn.block { width: 100%; }
-.link { background: none; border: 0; color: var(--mute); cursor: pointer; text-decoration: underline; padding: 8px; }
-.lede { color: var(--mute); margin: 0; }
-label { display: block; font-weight: 600; margin: 0 0 6px; }
-input[type=text], select.field-select { width: 100%; padding: 13px 14px; border-radius: 12px; border: 0; background: var(--paper); color: var(--ink); font-size: 18px; font-weight: 600; }
-.field { margin-bottom: 18px; }
-.or { text-align: center; color: var(--mute); margin: 22px 0; }
-.joinrow { display: flex; gap: 10px; }
-.joinrow input { text-transform: uppercase; letter-spacing: .25em; text-align: center; flex: 1; min-width: 0; }
-#boot { text-align: center; padding: 80px 20px; color: var(--mute); }
-.sh { font-family: var(--display); font-weight: 700; font-size: clamp(28px, 7vw, 40px); margin: 0 0 8px; }
-
-/* welcome */
-#welcome { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 48px 28px; gap: 26px; }
-#welcome::before { content: ""; position: fixed; inset: 14px; border: 1px solid var(--gold); pointer-events: none; opacity: .75; }
-#welcome::after { content: ""; position: fixed; inset: 22px; border: 1px solid rgba(227,184,90,.3); pointer-events: none; }
-.crest { display: flex; gap: 10px; }
-.crest .ball { --sz: 58px; box-shadow: 0 0 0 3px var(--gold), inset 0 -4px 0 rgba(0,0,0,.2); }
-#welcome h1 { font-family: var(--display); font-weight: 700; font-size: clamp(46px, 13vw, 104px); line-height: 1.02; margin: 0; letter-spacing: .03em; }
-#welcome h1 span { display: block; font-size: clamp(18px, 4.5vw, 26px); letter-spacing: .12em; margin-bottom: 10px; }
-.tag { margin: 0; color: var(--mute); font-size: 18px; max-width: 30ch; }
-.nameinput { width: min(320px, 100%); text-align: center; }
-
-/* stakes */
-#stakes { max-width: 560px; margin: 0 auto; padding: 44px 20px; text-align: center; }
-.stakegrid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 28px 0 20px; }
-.stake { cursor: pointer; border: 0; border-radius: 16px; background: var(--hall-2); color: #fff; padding: 24px 10px 18px; display: grid; justify-items: center; gap: 2px; box-shadow: 0 0 0 1px var(--gold-d); }
-.stake b { font-family: var(--display); font-size: 48px; line-height: 1; color: var(--gold); }
-.stake span { font-weight: 800; letter-spacing: .2em; }
-.stake small { color: var(--mute); margin-top: 8px; }
-.stake:active { transform: scale(.98); }
-.stake[data-stake="20"] { box-shadow: 0 0 0 2px var(--gold-d); }
-.stake[data-stake="50"] { box-shadow: 0 0 0 2px var(--gold), 0 0 0 6px rgba(227,184,90,.22); }
-.stake[data-stake="100"] { background: var(--goldfill); color: #1a1005; box-shadow: 0 0 0 2px var(--gold), 0 0 0 6px rgba(227,184,90,.3); }
-.stake[data-stake="100"] b { color: #1a1005; }
-.stake[data-stake="100"] small { color: #4a3510; }
-
-/* friends */
-#friends { max-width: 420px; margin: 0 auto; padding: 40px 20px; }
-
-/* game */
-#game { max-width: 520px; margin: 0 auto; padding: 12px 12px 48px; }
-.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
-.stat { background: var(--hall-2); border-radius: 14px; padding: 8px 2px 7px; text-align: center; box-shadow: 0 0 0 1px var(--gold-d); min-width: 0; }
-.stat span { display: block; font-size: 13px; font-weight: 600; }
-.stat b { display: block; font-size: 12px; font-weight: 800; white-space: nowrap; }
-.stat:nth-child(1) b, .stat:nth-child(2) b { color: var(--gold); }
-.stat:nth-child(3) b { color: #5fe0a0; }
-.stat:nth-child(4) b { color: #fff; }
-.stat:nth-child(5) b { color: #ff7ab8; }
-
-.board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; margin-bottom: 12px; }
-.bn { border: 0; cursor: default; font-weight: 800; font-size: 13px; padding: 5px 0; border-radius: 8px; background: var(--plum); color: #cdbfe6; box-shadow: inset 0 0 0 1px var(--gold-d); }
-.board.pick .bn { cursor: pointer; }
-.bn.taken { opacity: .3; cursor: not-allowed; text-decoration: line-through; }
-.bn.mine, .bn.on { background: var(--goldfill); color: #1a1005; box-shadow: none; }
-.bn.last { background: var(--dab); color: #fff; box-shadow: 0 0 0 2px #fff; }
-
-.strip { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; min-height: 66px; }
-.caller { display: flex; align-items: center; gap: 8px; flex: none; }
-.recent { display: flex; gap: 6px; }
-.empty-ball { width: 64px; height: 64px; border-radius: 50%; border: 2px dashed var(--mute); display: grid; place-items: center; color: var(--mute); font-size: 22px; flex: none; }
-.status { margin: 0; color: var(--mute); font-size: 14px; flex: 1; min-width: 0; }
-
-.play { display: flex; gap: 14px; align-items: flex-start; }
-.cardcol { flex: 1 1 0; min-width: 0; }
-.tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 0 8px; }
-.tabs div { background: var(--t); color: #fff; text-align: center; font-family: var(--display); font-weight: 700; font-size: 15px; padding: 4px 0 3px; border-radius: 8px 8px 0 0; }
-.tabs div.dark { color: #1a1005; }
-.cardno { margin: 8px 0 0; text-align: center; color: var(--mute); font-size: 14px; }
-.card { border: 2px solid var(--gold); border-radius: 12px; padding: 8px; background: var(--plum); }
-.grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
-.cell { position: relative; aspect-ratio: 1; border: 0; border-radius: 8px; background: #fff; color: var(--ink); font-weight: 800; font-size: clamp(13px, 4vw, 18px); cursor: pointer; padding: 0; display: grid; place-items: center; }
-.cell span { position: relative; z-index: 1; }
-.cell::after { content: ""; position: absolute; inset: 6%; border-radius: 50%; background: var(--dab); mix-blend-mode: multiply; opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); transition: opacity .12s, transform .18s cubic-bezier(.3,1.6,.5,1); pointer-events: none; }
-.cell.marked::after { opacity: .8; transform: translate(var(--dx), var(--dy)) scale(var(--s)); }
-.cell.free { background: #f6e7b8; color: var(--gold-d); cursor: default; }
-.cell.win { box-shadow: 0 0 0 3px var(--gold); }
-
-.actions { width: 38%; max-width: 170px; display: grid; gap: 12px; padding-top: 30px; }
-.act { border: 0; border-radius: 14px; padding: 14px 6px; font-weight: 800; font-size: 19px; cursor: pointer; background: var(--goldfill); color: #1a1005; }
-.act:disabled { opacity: .45; cursor: not-allowed; }
-.act.bingo { background: var(--dab); color: #fff; font-family: var(--display); font-size: 24px; letter-spacing: .04em; }
-.act.ghost { background: var(--hall-2); color: #fff; box-shadow: inset 0 0 0 1px var(--gold-d); }
-.act.small { font-size: 15px; padding: 11px 6px; }
-.actions select { padding: 11px 8px; border-radius: 14px; border: 0; background: var(--hall-2); color: #fff; font-weight: 600; box-shadow: inset 0 0 0 1px var(--gold-d); }
-
-.below { margin-top: 20px; display: grid; gap: 16px; }
-.invite { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--paper); color: var(--ink); border-radius: 12px; padding: 8px 14px; border: 0; cursor: pointer; width: 100%; }
-.invite span { font-family: var(--display); font-weight: 700; font-size: 24px; letter-spacing: .12em; }
-.invite small { font-weight: 600; color: #6d6a8f; }
-.auto { display: flex; gap: 8px; align-items: center; font-weight: 400; margin: 0; }
-h2.pl { font-size: 16px; margin: 0 0 8px; }
-.players { display: flex; flex-wrap: wrap; gap: 6px; max-height: 180px; overflow: auto; }
-.players span { background: var(--hall-2); padding: 5px 11px; border-radius: 99px; font-weight: 600; font-size: 14px; }
-.players span.off { opacity: .45; }
-.players span.host::before { content: "\2605  "; color: var(--gold); }
-
-/* winner */
-#winner { position: fixed; inset: 0; background: rgba(12,6,26,.88); display: grid; place-items: center; padding: 18px; z-index: 5; overflow: auto; }
-.panel { background: var(--paper); color: var(--ink); border-radius: 22px; padding: 22px; width: min(92vw, 380px); text-align: center; }
-.panel h1 { font-family: var(--display); font-weight: 700; font-size: 52px; margin: 0; color: var(--dab); line-height: 1.1; }
-.panel p { font-size: 19px; font-weight: 600; margin: 4px 0 16px; }
-.panel .grid { gap: 4px; margin-bottom: 16px; }
-.panel .cell { cursor: default; font-size: 16px; background: #fff; box-shadow: inset 0 0 0 1px #e1ddf5; }
-.panel .cell.free { background: #f6e7b8; }
-.panel .cell.win { box-shadow: 0 0 0 3px var(--gold); }
-.panel .row { display: flex; gap: 10px; justify-content: center; }
-
-#toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 30px); background: #fff; color: var(--ink); padding: 11px 18px; border-radius: 12px; font-weight: 600; opacity: 0; transition: .2s; pointer-events: none; z-index: 9; max-width: 90vw; text-align: center; }
-#toast.show { opacity: 1; transform: translate(-50%, 0); }
-
-@media (prefers-reduced-motion: reduce) {
-  .ball.drop { animation: none; }
-  .cell::after, #toast { transition: none; }
-}
+  :root { --accent:#00ffcc; --bg:#072b21; --cell:#1a4d3e; --glow:#2ecc71; --gold:#f1c40f; --danger:#e74c3c; }
+  body { background:var(--bg); color:white; font-family:sans-serif; margin:0; padding:0; overflow:hidden; user-select:none; }
+  .screen { display:none; height:100vh; flex-direction:column; padding:10px; box-sizing:border-box; overflow-y:auto; }
+  .active { display:flex; }
+  .main-btn { width:100%; padding:15px; background:var(--accent); color:black; border:none; border-radius:12px; font-size:18px; font-weight:bold; cursor:pointer; margin-top:10px; }
+  .main-btn:disabled { opacity:.6; cursor:not-allowed; }
+  .auth-container { margin:auto; background:rgba(0,0,0,.8); padding:30px; border-radius:15px; border:2px solid var(--accent); width:85%; max-width:400px; text-align:center; box-sizing:border-box; }
+  .auth-input { width:100%; padding:12px; margin-bottom:15px; border-radius:8px; border:none; font-size:16px; font-weight:bold; box-sizing:border-box; text-align:center; }
+  .stat-bar { display:grid; gap:8px; margin-bottom:10px; }
+  .stat-card { background:rgba(0,0,0,.4); border:1px solid var(--accent); padding:8px; text-align:center; border-radius:8px; cursor:pointer; position:relative; font-size:13px; }
+  .stat-card b { display:block; color:var(--accent); font-size:11px; margin-top:4px; }
+  .room-grid { display:grid; grid-template-columns:1fr 1fr; gap:15px; }
+  .stake-card { background:var(--accent); color:#000; border-radius:15px; padding:25px 10px; text-align:center; position:relative; cursor:pointer; font-weight:800; font-size:20px; }
+  .player-badge { position:absolute; top:-8px; right:-8px; background:var(--danger); color:white; font-size:11px; padding:5px 9px; border-radius:50%; font-weight:bold; border:2px solid white; }
+  .header-stats { display:flex; justify-content:space-between; gap:6px; margin-bottom:10px; }
+  .stat-box { flex:1; background:rgba(0,0,0,.4); border:1px solid var(--accent); border-radius:8px; padding:6px; text-align:center; }
+  .stat-box span { display:block; font-size:9px; color:var(--accent); text-transform:uppercase; }
+  .stat-box b { font-size:13px; color:#fff; }
+  .history-strip { display:flex; gap:8px; margin-bottom:15px; justify-content:center; height:60px; }
+  .ball-history { width:55px; height:55px; border-radius:50%; background:#111; border:2px solid var(--accent); display:flex; align-items:center; justify-content:center; font-size:15px; opacity:.4; font-weight:bold; color:#fff; }
+  .ball-history.latest { opacity:1; transform:scale(1.15); background:var(--accent); color:black; border-color:white; font-size:17px; }
+  .sidebar-container { width:100px; background:rgba(0,0,0,.5); display:grid; grid-template-columns:repeat(5,1fr); gap:2px; padding:5px; border-radius:8px; align-content:start; }
+  .side-num { font-size:10px; color:#777; text-align:center; height:20px; display:flex; align-items:center; justify-content:center; }
+  .side-num.glow { background:var(--glow); color:black !important; font-weight:bold; border-radius:3px; }
+  .bingo-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; width:280px; background:rgba(0,0,0,.6); padding:8px; border-radius:8px; border:2px solid var(--gold); margin:0 auto; box-sizing:content-box; }
+  .bingo-header { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; width:280px; margin:0 auto 5px auto; transform-origin:bottom center; }
+  .header-letter { display:flex; align-items:center; justify-content:center; font-size:24px; font-weight:900; color:white; text-shadow:1px 1px 2px black; border-radius:5px; height:40px; }
+  .b-col { background:#e74c3c; } .i-col { background:#f1c40f; color:black !important; text-shadow:none !important; }
+  .n-col { background:#3498db; } .g-col { background:#2ecc71; color:black !important; text-shadow:none !important; } .o-col { background:#9b59b6; }
+  .cell { width:50px; height:50px; background:#fff; color:#000; display:flex; align-items:center; justify-content:center; border-radius:5px; font-size:18px; font-weight:bold; cursor:pointer; box-sizing:border-box; border:2px solid transparent; }
+  .cell.marked { background:var(--accent); color:black !important; border-color:white; box-shadow:0 0 5px var(--accent); }
+  #system-alert { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--danger); color:white; padding:12px 25px; border-radius:30px; font-weight:bold; z-index:20000; display:none; text-align:center; max-width:90vw; }
+  .modal { display:none; position:fixed; z-index:10005; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,.9); align-items:center; justify-content:center; }
+  .modal-content { background:var(--bg); border:2px solid var(--accent); padding:25px; border-radius:20px; width:90%; max-height:90vh; overflow-y:auto; text-align:center; box-sizing:border-box; }
+  #p-ongoing-status { display:none; text-align:center; color:var(--gold); font-size:14px; font-weight:bold; margin-bottom:5px; background:rgba(0,0,0,.5); padding:8px; border-radius:8px; border:1px solid var(--gold); }
+  .num-pick { background:rgba(0,0,0,.6); color:white; display:flex; align-items:center; justify-content:center; height:25px; font-size:12px; border-radius:4px; border:1px solid var(--accent); cursor:pointer; font-weight:bold; }
+  .num-pick.selected { background:var(--accent); color:black; }
+  .num-pick.taken { background:var(--gold) !important; color:black !important; opacity:.8; cursor:not-allowed; border:1px solid white; }
+  .mini-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:2px; width:65px; height:65px; background:#333; padding:3px; border-radius:4px; margin:0 auto; box-sizing:border-box; }
+  .mini-cell { background:white; border-radius:2px; width:100%; aspect-ratio:1/1; box-sizing:border-box; display:flex; align-items:center; justify-content:center; }
+  .mini-cell.win { background:#e74c3c; }
+  .switch { position:relative; display:inline-block; width:50px; height:26px; }
+  .switch input { opacity:0; width:0; height:0; }
+  .slider { position:absolute; cursor:pointer; top:0; left:0; right:0; bottom:0; background-color:#555; transition:.4s; border-radius:34px; }
+  .slider:before { position:absolute; content:""; height:18px; width:18px; left:4px; bottom:4px; background-color:white; transition:.4s; border-radius:50%; }
+  input:checked + .slider { background-color:var(--accent); }
+  input:checked + .slider:before { transform:translateX(24px); background-color:black; }
+  .toggle-row { display:flex; justify-content:space-between; align-items:center; gap:8px; background:rgba(0,0,0,.4); border-radius:8px; padding:6px 10px; margin-top:6px; font-size:13px; font-weight:bold; }
 </style>
 </head>
 <body>
 
-<p id="boot">Connecting…</p>
-
-<main id="welcome" class="hidden">
-  <div class="crest" aria-hidden="true">
-    <div class="ball drop" style="--c:var(--b);animation-delay:.1s"><div class="disc"><b>B</b></div></div>
-    <div class="ball drop" style="--c:var(--i);animation-delay:.25s"><div class="disc"><b>I</b></div></div>
-    <div class="ball drop" style="--c:var(--n);animation-delay:.4s"><div class="disc"><b>N</b></div></div>
-    <div class="ball drop" style="--c:var(--g);animation-delay:.55s"><div class="disc"><b>G</b></div></div>
-    <div class="ball drop" style="--c:var(--o);animation-delay:.7s"><div class="disc"><b>O</b></div></div>
+<!-- NAME -->
+<div id="screen-name" class="screen active" style="justify-content:center;">
+  <div class="auth-container">
+    <h1 style="color:var(--accent); margin-top:0;">BINGO</h1>
+    <p style="color:#aaa; font-size:14px;">Free multiplayer bingo. Enter a nickname to play.</p>
+    <input class="auth-input" id="nameInput" type="text" maxlength="16" placeholder="Nickname">
+    <button class="main-btn" onclick="enterLobby()">PLAY</button>
   </div>
-  <h1 class="gold"><span>Welcome to</span>Harif Bingo</h1>
-  <p class="tag">Pick your stake and take a seat at the table.</p>
-  <input id="name" class="nameinput" type="text" maxlength="20" placeholder="Your name" aria-label="Your name" autocomplete="nickname">
-  <button id="enter" class="btn">Enter the hall</button>
-</main>
+</div>
 
-<main id="stakes" class="hidden">
-  <h2 class="sh gold">Choose your stake</h2>
-  <p class="lede">Every stake has its own table. Pick one to sit down.</p>
-  <div class="stakegrid">
-    <button class="stake" data-stake="10"><b>10</b><span>ETB</span><small>Open table</small></button>
-    <button class="stake" data-stake="20"><b>20</b><span>ETB</span><small>Open table</small></button>
-    <button class="stake" data-stake="50"><b>50</b><span>ETB</span><small>Open table</small></button>
-    <button class="stake" data-stake="100"><b>100</b><span>ETB</span><small>Open table</small></button>
+<!-- ROOMS -->
+<div id="screen-stake" class="screen">
+  <div class="stat-bar" style="grid-template-columns:repeat(2,1fr);">
+    <div class="stat-card" onclick="document.getElementById('bingo-help-modal').style.display='flex'">Rules<b style="color:var(--gold)">Help</b></div>
+    <div class="stat-card" onclick="switchScreen('screen-name')">Player<b id="who" style="color:var(--danger)">Change name</b></div>
   </div>
-  <button id="friendsbtn" class="link">Playing with friends? Start or join a private table</button><br>
-  <button id="stakesback" class="link">Back</button>
-</main>
+  <div style="text-align:center; margin:30px 0;">
+    <div style="color:var(--gold); font-size:32px; font-weight:900;">CHOOSE A ROOM</div>
+    <p>Rooms run non-stop. A game starts when 2+ players are ready.</p>
+  </div>
+  <div class="room-grid">
+    <div class="stake-card" onclick="joinRoom('10')"><div class="player-badge" id="count-10">0</div>Room 10<div id="status-10" style="font-size:10px;">--</div></div>
+    <div class="stake-card" onclick="joinRoom('20')"><div class="player-badge" id="count-20">0</div>Room 20<div id="status-20" style="font-size:10px;">--</div></div>
+    <div class="stake-card" onclick="joinRoom('50')"><div class="player-badge" id="count-50">0</div>Room 50<div id="status-50" style="font-size:10px;">--</div></div>
+    <div class="stake-card" onclick="joinRoom('100')"><div class="player-badge" id="count-100">0</div>Room 100<div id="status-100" style="font-size:10px;">--</div></div>
+  </div>
+</div>
 
-<main id="friends" class="hidden">
-  <h2 class="sh gold">Private table</h2>
-  <p class="lede" style="margin-bottom:22px">Play with friends using a table code.</p>
-  <div class="field">
-    <label for="fname">Your name</label>
-    <input id="fname" type="text" maxlength="20" autocomplete="nickname">
+<!-- PICKER -->
+<div id="screen-picker" class="screen">
+  <div class="stat-bar" style="grid-template-columns:repeat(3,1fr); margin-bottom:5px;">
+    <div class="stat-card">Room<b id="p-room">--</b></div>
+    <div class="stat-card">Players<b id="p-count">0/0</b></div>
+    <div class="stat-card">Timer<b id="p-timer" style="color:var(--gold); font-size:14px;">--</b></div>
   </div>
-  <div class="field">
-    <label for="fstake">Stake</label>
-    <select id="fstake" class="field-select" style="width:100%;padding:13px 14px;border-radius:12px;border:0;background:var(--paper);color:var(--ink);font-size:18px;font-weight:600">
-      <option value="10">10 ETB</option><option value="20">20 ETB</option><option value="50">50 ETB</option><option value="100">100 ETB</option>
-    </select>
-  </div>
-  <button id="create" class="btn block">Start a private table</button>
-  <p class="or">or join a friend's table</p>
-  <div class="joinrow">
-    <input id="joincode" type="text" maxlength="4" placeholder="CODE" aria-label="Table code" autocapitalize="characters" autocomplete="off">
-    <button id="join" class="btn alt">Join table</button>
-  </div>
-  <p style="text-align:center;margin:18px 0 0"><button id="friendsback" class="link">Back</button></p>
-</main>
-
-<main id="game" class="hidden">
-  <div class="stats">
-    <div class="stat"><span>Wallet</span><b id="s-wallet">0 ETB</b></div>
-    <div class="stat"><span>Stake</span><b id="s-stake"></b></div>
-    <div class="stat"><span>Win</span><b id="s-win"></b></div>
-    <div class="stat"><span>Players</span><b id="s-players"></b></div>
-    <div class="stat"><span>Timer</span><b id="s-timer">—</b></div>
-  </div>
-
-  <div id="board" class="board" aria-label="Card numbers"></div>
-
-  <div class="strip">
-    <div id="caller" class="caller"></div>
-    <p id="status" class="status"></p>
-  </div>
-
-  <div class="play">
-    <div class="cardcol">
-      <div class="tabs">
-        <div style="--t:var(--b)">B</div><div style="--t:var(--i)">I</div><div class="dark" style="--t:var(--n)">N</div><div style="--t:var(--g)">G</div><div style="--t:var(--o)">O</div>
+  <div id="p-ongoing-status">Game in Progress - Called: <span id="p-called-count" style="color:white; font-size:16px;">0</span>/75<br><span style="font-size:10px; color:white; font-weight:normal;">Please wait for next round</span></div>
+  <div style="display:grid; grid-template-columns:repeat(10,1fr); gap:4px; max-height:40vh; overflow-y:auto; margin-bottom:10px;" id="grid-100"></div>
+  <div style="display:flex; flex-direction:row; justify-content:center; align-items:center; gap:15px; margin-top:10px;">
+    <div style="width:200px; position:relative;">
+      <div id="picker-bingo-header" class="bingo-header" style="transform:scale(0.68); transform-origin:bottom left; margin-bottom:-10px; display:none;">
+        <div class="header-letter b-col">B</div><div class="header-letter i-col">I</div><div class="header-letter n-col">N</div><div class="header-letter g-col">G</div><div class="header-letter o-col">O</div>
       </div>
-      <div class="card"><div id="grid" class="grid"></div></div>
-      <p id="cardno" class="cardno"></p>
+      <div id="card-preview" class="bingo-grid" style="transform:scale(0.68); transform-origin:top left;"></div>
     </div>
-    <div class="actions">
-      <button id="start" class="act">START</button>
-      <button id="bingo" class="act bingo hidden">BINGO!</button>
-      <button id="draw" class="act small hidden">Next number</button>
-      <select id="auto" class="hidden" aria-label="Automatic calling">
-        <option value="0">Manual calling</option>
-        <option value="5">Auto: every 5s</option>
-        <option value="10">Auto: every 10s</option>
-        <option value="20">Auto: every 20s</option>
-      </select>
-      <button id="newgame" class="act small hidden">New game</button>
-      <button id="back" class="act ghost">Back</button>
-    </div>
-  </div>
-
-  <div class="below">
-    <button id="code" class="invite hidden" title="Copy invite link"><span id="codetxt"></span><small>Copy invite link</small></button>
-    <label class="auto"><input id="autodab" type="checkbox"> Dab called numbers for me</label>
-    <div>
-      <h2 id="playerhead" class="pl">Players</h2>
-      <div id="players" class="players"></div>
-    </div>
-  </div>
-</main>
-
-<div id="winner" class="hidden" role="dialog" aria-modal="true" aria-labelledby="wtitle">
-  <div class="panel">
-    <h1 id="wtitle">BINGO!</h1>
-    <p id="wname"></p>
-    <div id="wgrid" class="grid"></div>
-    <div class="row">
-      <button id="wnew" class="btn hidden">Play again</button>
-      <button id="wclose" class="btn alt" style="color:var(--ink);box-shadow:inset 0 0 0 2px #cfcaf0">Close</button>
+    <div style="display:flex; flex-direction:column; gap:10px; width:120px;">
+      <button class="main-btn" onclick="lockChoice()" id="lock-btn" style="margin:0; padding:12px;">START</button>
+      <button class="main-btn" style="background:var(--gold); display:none; margin:0; padding:12px;" id="lobby-btn" onclick="goToGame()">OPEN GAME</button>
+      <button class="main-btn" style="background:#555; margin:0; padding:12px;" onclick="leavePickerRoom()">BACK</button>
     </div>
   </div>
 </div>
 
-<div id="toast" role="status"></div>
+<!-- GAME -->
+<div id="screen-game" class="screen">
+  <div class="header-stats">
+    <div class="stat-box"><span>Room</span><b id="g-room">--</b></div>
+    <div class="stat-box"><span>Game #</span><b id="g-no">--</b></div>
+    <div class="stat-box"><span>Players</span><b id="g-players">0</b></div>
+    <div class="stat-box"><span>Call</span><b id="g-called-count">0/75</b></div>
+  </div>
+  <div class="history-strip">
+    <div class="ball-history" id="hist-4"></div><div class="ball-history" id="hist-3"></div><div class="ball-history" id="hist-2"></div><div class="ball-history" id="hist-1"></div><div class="ball-history latest" id="hist-0">--</div>
+  </div>
+  <div style="display:flex; flex:1; overflow:hidden; gap:10px;">
+    <div class="sidebar-container" id="sidebar-grid"></div>
+    <div class="card-container" style="display:flex; flex-direction:column;">
+      <div class="bingo-header" style="transform:scale(0.85);">
+        <div class="header-letter b-col">B</div><div class="header-letter i-col">I</div><div class="header-letter n-col">N</div><div class="header-letter g-col">G</div><div class="header-letter o-col">O</div>
+      </div>
+      <div id="grid-main" class="bingo-grid" style="transform:scale(0.85); transform-origin:top center; margin-bottom:-20px;"></div>
+      <div class="toggle-row"><span>Auto-Mark</span><label class="switch"><input type="checkbox" id="toggle-automark" onchange="autoMarkEnabled=this.checked"><span class="slider"></span></label></div>
+      <div class="toggle-row"><span>Auto-Call BINGO!</span><label class="switch"><input type="checkbox" id="toggle-autobingo" onchange="autoBingoEnabled=this.checked"><span class="slider"></span></label></div>
+      <button class="main-btn" style="height:60px; margin-top:10px;" onclick="claimBingo()">BINGO!</button>
+    </div>
+  </div>
+</div>
 
-<script src="/socket.io/socket.io.js"></script>
+<div id="bingo-help-modal" class="modal">
+  <div class="modal-content" style="max-width:350px;">
+    <h2 style="color:var(--accent); margin:0 0 15px 0;">BINGO PATTERNS</h2>
+    <p style="font-size:13px; color:gray;">Match any of these lines to win!</p>
+    <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:15px; margin-bottom:20px;">
+      <div style="text-align:center;"><div class="mini-grid" id="pat-row"></div><span style="font-size:11px;">Row</span></div>
+      <div style="text-align:center;"><div class="mini-grid" id="pat-col"></div><span style="font-size:11px;">Column</span></div>
+      <div style="text-align:center;"><div class="mini-grid" id="pat-diag"></div><span style="font-size:11px;">Diagonal</span></div>
+      <div style="text-align:center;"><div class="mini-grid" id="pat-corn"></div><span style="font-size:11px;">4 Corners</span></div>
+    </div>
+    <button class="main-btn" style="background:#555; color:white;" onclick="closeModal('bingo-help-modal')">CLOSE RULES</button>
+  </div>
+</div>
+
+<div id="winner-modal" class="modal" style="background:rgba(0,0,0,.85);">
+  <div class="modal-content" style="background:#1bb774; border:none; padding:25px; border-radius:15px; width:85%; max-width:340px; color:white; box-shadow:0 10px 30px rgba(0,0,0,.6);">
+    <div style="font-size:45px; margin-bottom:5px;">🏆</div>
+    <h2 id="win-title" style="margin:0; font-size:26px; text-transform:uppercase;">YOU</h2>
+    <h3 style="margin:10px 0; font-size:20px;">Won the game!</h3>
+    <p style="margin:5px 0 15px 0; font-size:14px;">Card #<span id="win-card-id">0</span></p>
+    <div style="display:flex; justify-content:space-between; padding:0 15px; font-weight:900; font-size:18px; margin-bottom:8px; opacity:.9;"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div>
+    <div id="win-grid" class="bingo-grid" style="margin:0 auto; border:none; background:transparent; padding:0; width:100%; max-width:250px;"></div>
+  </div>
+</div>
+
+<div id="system-alert"></div>
+
 <script>
-(() => {
-  const L = 'BINGO';
-  const $ = (s) => document.querySelector(s);
-  const socket = io();
+const socket = io();
+let autoMarkEnabled = false, autoBingoEnabled = false;
 
-  let me = null;      // { code, playerId }
-  let you = null;     // { card, marks:Set, joinIndex }
-  let st = null;      // latest room state from the server
-  let dismissed = false;
-  let countTimer = null;
-  let timerAt = 0;
-  let timerKind = null;
-  let autoDab = localStorage.getItem('bingo-autodab') === '1';
+let playerId = localStorage.getItem('bingo_pid');
+if (!playerId) {
+  playerId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+  localStorage.setItem('bingo_pid', playerId);
+}
+let myName = localStorage.getItem('bingo_name') || '';
+document.getElementById('nameInput').value = myName;
 
-  try { me = JSON.parse(sessionStorage.getItem('bingo-session') || 'null'); } catch (e) { me = null; }
-  const saveSession = () => {
-    if (me) sessionStorage.setItem('bingo-session', JSON.stringify(me));
-    else sessionStorage.removeItem('bingo-session');
-  };
+let currentStakeRoom = '', selId = null, locked = false, isPlaying = false;
+let cards = {};                    // cards the server has shown us: id -> card[col][row]
+const called = new Set(), marks = new Set();
+const $ = id => document.getElementById(id);
 
-  /* ---------- helpers ---------- */
-  let toastTimer;
-  function toast(msg) {
-    const t = $('#toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+function switchScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  $(id).classList.add('active');
+}
+function closeModal(id) { $(id).style.display = 'none'; }
+function showAlert(m) {
+  const a = $('system-alert'); a.textContent = m; a.style.display = 'block';
+  clearTimeout(showAlert.t); showAlert.t = setTimeout(() => a.style.display = 'none', 2800);
+}
+function haptic() { if (navigator.vibrate) navigator.vibrate(30); }
+function formatBall(n) { if (n === undefined) return ''; if (n <= 15) return 'B-'+n; if (n <= 30) return 'I-'+n; if (n <= 45) return 'N-'+n; if (n <= 60) return 'G-'+n; return 'O-'+n; }
+
+// ---------- name + lobby ----------
+function enterLobby() {
+  myName = $('nameInput').value.trim() || 'Player';
+  localStorage.setItem('bingo_name', myName);
+  $('who').textContent = myName;
+  switchScreen('screen-stake');
+}
+if (myName) $('who').textContent = myName;
+
+socket.on('rooms', list => {
+  list.forEach(r => {
+    const c = $('count-' + r.id), s = $('status-' + r.id);
+    if (c) c.textContent = r.players;
+    if (s) s.textContent = r.phase === 'PLAYING' ? `Playing ${r.calledCount}/75` : `Starts in ${r.timer}s`;
+  });
+  const r = list.find(x => x.id === currentStakeRoom);
+  if (!r) return;
+  $('p-room').textContent = 'Room ' + r.id;
+  $('p-count').textContent = `${r.ready}/${r.players}`;
+  $('p-timer').textContent = r.phase === 'PLAYING' ? 'LIVE' : r.timer + 's';
+  $('g-room').textContent = 'Room ' + r.id;
+  $('p-called-count').textContent = r.calledCount;
+  const wasPlaying = isPlaying; isPlaying = (r.phase === 'PLAYING');
+  if (isPlaying) {
+    $('p-ongoing-status').style.display = 'block';
+    if (!locked) { $('lock-btn').disabled = true; $('lock-btn').textContent = 'WAIT NEXT'; $('lock-btn').style.background = '#555'; }
+    else if (!wasPlaying && $('screen-picker').classList.contains('active')) goToGame();
+  } else {
+    $('p-ongoing-status').style.display = 'none';
+    if (!locked) { $('lock-btn').disabled = false; $('lock-btn').textContent = 'START'; $('lock-btn').style.background = 'var(--accent)'; }
   }
-  function show(which) {
-    $('#boot').classList.add('hidden');
-    ['welcome', 'stakes', 'friends', 'game'].forEach((id) => $('#' + id).classList.toggle('hidden', id !== which));
-  }
-  const letterOf = (n) => L[Math.floor((n - 1) / 15)];
-  const ballEl = (n, size, drop) => {
-    const el = document.createElement('div');
-    const l = letterOf(n);
-    el.className = 'ball' + (drop ? ' drop' : '');
-    el.style.setProperty('--c', `var(--${l.toLowerCase()})`);
-    el.style.setProperty('--sz', size + 'px');
-    el.innerHTML = `<div class="disc"><small>${l}</small><b>${n}</b></div>`;
-    return el;
-  };
-  const calledSet = () => new Set(st.drawn.slice(you.joinIndex));
-  const jitter = (el, i) => {
-    el.style.setProperty('--dx', (((i * 53) % 9) - 4) * 0.5 + 'px');
-    el.style.setProperty('--dy', (((i * 29) % 9) - 4) * 0.5 + 'px');
-    el.style.setProperty('--s', (0.9 + ((i * 13) % 5) * 0.04).toFixed(2));
-  };
-  function getName(input) {
-    const name = input.value.trim();
-    if (!name) { toast('Enter your name first.'); input.focus(); return null; }
-    localStorage.setItem('bingo-name', name);
-    $('#name').value = name;
-    $('#fname').value = name;
-    return name;
-  }
+});
 
-  /* ---------- entering a table ---------- */
-  function enter(res) {
-    if (!res.ok) { toast(res.error || 'Something went wrong.'); return false; }
-    me = { code: res.code, playerId: res.you.playerId };
-    saveSession();
-    setYou(res.you);
-    show('game');
-    history.replaceState(null, '', location.pathname);
-    return true;
-  }
+function joinRoom(stake) {
+  if (!myName) return switchScreen('screen-name');
+  currentStakeRoom = String(stake);
+  socket.emit('joinRoom', { roomId: currentStakeRoom, playerId, name: myName });
+}
+function leavePickerRoom() {
+  socket.emit('leaveRoom');
+  currentStakeRoom = ''; locked = false; selId = null; called.clear(); marks.clear();
+  switchScreen('screen-stake');
+}
 
-  const params = new URLSearchParams(location.search);
-  $('#name').value = $('#fname').value = localStorage.getItem('bingo-name') || '';
-  if (params.get('room')) $('#joincode').value = params.get('room').toUpperCase().slice(0, 4);
+socket.on('roomJoined', d => {
+  currentStakeRoom = d.room.id;
+  called.clear(); marks.clear(); d.called.forEach(n => called.add(n));
+  isPlaying = d.room.phase === 'PLAYING';
+  if (d.card) cards[d.cardId] = d.card;
+  buildSidebar();
+  d.called.forEach(n => { const s = $('side-' + n); if (s) s.classList.add('glow'); });
+  $('g-no').textContent = d.room.game; $('g-called-count').textContent = d.called.length + '/75';
+  const rev = d.called.slice(-5).reverse();
+  for (let i = 0; i < 5; i++) $('hist-' + i).textContent = rev[i] !== undefined ? formatBall(rev[i]) : (i === 0 ? '--' : '');
 
-  // welcome -> stakes
-  $('#enter').onclick = () => { if (getName($('#name'))) showStakes(); };
-  $('#name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#enter').click(); });
+  if (d.cardId && d.room.phase === 'PLAYING') {            // came back to a running game
+    selId = d.cardId; locked = true;
+    renderCardUI('grid-main', selId); switchScreen('screen-game'); return;
+  }
+  selId = d.cardId || null; locked = !!d.cardId;
+  renderGrid(d.taken);
+  $('picker-bingo-header').style.display = 'none'; $('card-preview').innerHTML = '';
+  if (locked) { $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true; $('lobby-btn').style.display = 'block'; }
+  else { $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; $('lobby-btn').style.display = 'none'; }
+  switchScreen('screen-picker');
+});
 
-  // stakes -> public table
-  function refreshCounts() {
-    socket.emit('table_counts', null, (res) => {
-      if (!res || !res.ok) return;
-      document.querySelectorAll('.stake').forEach((b) => {
-        const n = res.counts[b.dataset.stake] || 0;
-        b.querySelector('small').textContent = n ? `${n} waiting` : 'Open table';
-      });
-    });
-  }
-  function showStakes() {
-    show('stakes');
-    refreshCounts();
-    clearInterval(countTimer);
-    countTimer = setInterval(() => {
-      if ($('#stakes').classList.contains('hidden')) clearInterval(countTimer);
-      else refreshCounts();
-    }, 5000);
-  }
-  document.querySelectorAll('.stake').forEach((b) => {
-    b.onclick = () => {
-      const name = getName($('#name'));
-      if (!name) return show('welcome');
-      socket.emit('quick_join', { name, stake: Number(b.dataset.stake) }, enter);
+// ---------- picker ----------
+function renderGrid(taken) {
+  const g = $('grid-100'); g.innerHTML = '';
+  for (let i = 1; i <= 100; i++) {
+    const d = document.createElement('div');
+    d.className = 'num-pick' + (taken && taken.includes(i) ? ' taken' : '') + (i === selId ? ' selected' : '');
+    d.textContent = i; d.id = 'picker-' + i;
+    d.onclick = () => {
+      if (locked || d.classList.contains('taken')) return;
+      selId = i; highlightSelection(i); socket.emit('previewCard', i);
     };
+    g.appendChild(d);
+  }
+}
+function highlightSelection(id) {
+  document.querySelectorAll('.num-pick').forEach(e => e.classList.remove('selected'));
+  const el = $('picker-' + id); if (el) el.classList.add('selected');
+}
+socket.on('cardPreview', ({ id, card }) => {
+  cards[id] = card;
+  if (id === selId) { renderCardUI('card-preview', id); $('picker-bingo-header').style.display = 'grid'; }
+});
+socket.on('taken', arr => {
+  document.querySelectorAll('.num-pick').forEach(e => {
+    const id = Number(e.id.slice(7));
+    e.classList.toggle('taken', arr.includes(id) && id !== (locked ? selId : -1));
   });
-  $('#stakesback').onclick = () => show('welcome');
-  $('#friendsbtn').onclick = () => show('friends');
+});
+function lockChoice() {
+  if (!selId || isPlaying) return;
+  const el = $('picker-' + selId); if (el && el.classList.contains('taken')) return;
+  socket.emit('pickCard', selId);
+}
+socket.on('cardLocked', ({ cardId, card }) => {
+  selId = cardId; cards[cardId] = card; locked = true;
+  $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true; $('lobby-btn').style.display = 'block';
+  renderCardUI('card-preview', cardId);
+});
+function goToGame() { switchScreen('screen-game'); renderCardUI('grid-main', selId); buildSidebar(); called.forEach(n => { const s = $('side-' + n); if (s) s.classList.add('glow'); }); }
 
-  // private tables
-  $('#friendsback').onclick = showStakes;
-  $('#create').onclick = () => {
-    const name = getName($('#fname'));
-    if (name) socket.emit('create_room', { name, stake: Number($('#fstake').value) }, enter);
-  };
-  const join = () => {
-    const name = getName($('#fname'));
-    if (!name) return;
-    const code = $('#joincode').value.trim();
-    if (code.length < 4) return toast('Table codes have 4 characters.');
-    socket.emit('join_room', { name, code }, enter);
-  };
-  $('#join').onclick = join;
-  $('#joincode').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+// ---------- game ----------
+socket.on('gameStarted', d => {
+  called.clear(); marks.clear(); isPlaying = true;
+  $('g-no').textContent = d.game; $('g-players').textContent = d.players;
+  if (locked) goToGame();
+});
 
-  /* ---------- connection ---------- */
-  socket.on('connect', () => {
-    if (me) {
-      socket.emit('rejoin', me, (res) => {
-        if (res.ok) enter(res);
-        else { me = null; you = null; st = null; saveSession(); show('welcome'); toast(res.error); }
-      });
-    } else if (!$('#boot').classList.contains('hidden')) {
-      show(params.get('room') ? 'friends' : 'welcome');
-    }
-  });
-  socket.on('state', (s) => {
-    st = s;
-    timerKind = s.timer ? s.timer.kind : null;
-    timerAt = Date.now() + (s.timer ? s.timer.ms : 0);
-    if (s.state !== 'ended') dismissed = false;
-    render();
-    dabForMe();
-  });
-  socket.on('you', setYou);
+socket.on('ball', d => {
+  called.add(d.ball);
+  $('g-no').textContent = d.gameNo; $('g-players').textContent = d.players;
+  $('g-called-count').textContent = d.count + '/75';
+  if (!$('screen-game').classList.contains('active')) return;
+  const rev = [...d.history].reverse();
+  for (let i = 0; i < 5; i++) $('hist-' + i).textContent = rev[i] !== undefined ? formatBall(rev[i]) : '';
+  const s = $('side-' + d.ball); if (s) s.classList.add('glow');
 
-  /* ---------- card ---------- */
-  function setYou(y) {
-    you = { card: y.card, cardNo: y.cardNo, marks: new Set(y.marks), joinIndex: y.joinIndex };
-    buildCard();
-    render();
-  }
-  function buildCard() {
-    const grid = $('#grid');
-    grid.replaceChildren();
-    you.card.forEach((n, i) => {
-      const b = document.createElement('button');
-      b.className = 'cell' + (n === 0 ? ' free marked' : '');
-      b.innerHTML = `<span>${n === 0 ? '★' : n}</span>`;
-      jitter(b, i);
-      if (n !== 0) b.onclick = () => clickCell(n);
-      grid.appendChild(b);
-    });
-  }
-  function clickCell(n) {
-    if (!st || st.state !== 'playing') return toast('The game has not started yet.');
-    if (!calledSet().has(n)) return toast(`${letterOf(n)}${n} has not been called yet.`);
-    sendMark(n, !you.marks.has(n));
-  }
-  function sendMark(n, on) {
-    socket.emit('mark', { n, on }, (res) => {
-      if (res && res.ok) { you.marks = new Set(res.marks); paintCard(); }
-      else if (res && res.error) toast(res.error);
-    });
-  }
-  function dabForMe() {
-    if (!autoDab || !st || !you || st.state !== 'playing') return;
-    const called = calledSet();
-    you.card.forEach((n) => { if (n && called.has(n) && !you.marks.has(n)) sendMark(n, true); });
-  }
-  function paintCard() {
-    if (!you) return;
-    [...$('#grid').children].forEach((el, i) => {
-      const n = you.card[i];
-      const on = n === 0 || you.marks.has(n);
-      el.classList.toggle('marked', on);
-      el.setAttribute('aria-pressed', String(on));
-      el.setAttribute('aria-label', n === 0 ? 'Free space' : `${letterOf(n)} ${n}`);
-    });
-  }
-
-  /* ---------- number board: card picker (1-100) while waiting, called numbers (1-75) in play ---------- */
-  const boardCells = [];
-  (function buildBoard() {
-    const board = $('#board');
-    for (let n = 1; n <= 100; n++) {
-      const cell = document.createElement('button');
-      cell.textContent = n;
-      cell.onclick = () => pickCard(n);
-      boardCells[n] = cell;
-      board.appendChild(cell);
-    }
-  })();
-  function pickCard(n) {
-    if (!st || st.state !== 'lobby' || (you && n === you.cardNo)) return;
-    socket.emit('pick_card', { n }, (res) => {
-      if (res.ok) setYou(res.you);
-      else toast(res.error);
-    });
-  }
-
-  /* ---------- timer box ---------- */
-  function tick() {
-    const el = $('#s-timer');
-    if (!st) return;
-    if (timerKind) el.textContent = Math.max(0, Math.ceil((timerAt - Date.now()) / 1000)) + 's';
-    else el.textContent = st.state === 'playing' ? 'Manual' : '—';
-  }
-  setInterval(tick, 250);
-
-  /* ---------- render ---------- */
-  function render() {
-    if (!st || !you || !me) return;
-    const isHost = st.hostId === me.playerId;
-    const online = st.players.filter((p) => p.connected).length;
-    const lobby = st.state === 'lobby';
-    const playing = st.state === 'playing';
-    const ended = st.state === 'ended';
-
-    $('#s-stake').textContent = `${st.stake} ETB`;
-    $('#s-win').textContent = `${st.stake * online} ETB`;
-    $('#s-players').textContent = String(online);
-    tick();
-
-    $('#code').classList.toggle('hidden', st.isPublic);
-    $('#codetxt').textContent = st.code;
-
-    const last = st.drawn[st.drawn.length - 1];
-    $('#status').textContent =
-      lobby ? (st.isPublic
-        ? (online < 2 ? 'Waiting for another player to join.' : 'Pick your card, then press START.')
-        : (isHost ? 'Share the code, pick your card, then press START.' : 'Pick your card while you wait for the host.'))
-      : playing ? (st.drawn.length ? `${st.drawn.length} of 75 numbers called.` : 'The first number is coming up.')
-      : (st.winner ? `${st.winner.name} called bingo.` : 'All numbers have been called.');
-
-    // caller: rebuild only when the last number changes so the drop plays once
-    const box = $('#caller');
-    const key = st.state + ':' + (last || 0);
-    if (box.dataset.key !== key) {
-      box.dataset.key = key;
-      box.replaceChildren();
-      if (!last) {
-        const e = document.createElement('div');
-        e.className = 'empty-ball';
-        e.textContent = '?';
-        box.appendChild(e);
-      } else {
-        box.appendChild(ballEl(last, 64, true));
-        const rec = document.createElement('div');
-        rec.className = 'recent';
-        st.drawn.slice(-4, -1).reverse().forEach((n) => rec.appendChild(ballEl(n, 34)));
-        box.appendChild(rec);
+  if (autoMarkEnabled && selId) {
+    document.querySelectorAll('#grid-main .cell').forEach(cell => {
+      if (cell.textContent == d.ball && !cell.classList.contains('marked')) {
+        cell.classList.add('marked'); marks.add(d.ball); haptic();
       }
-    }
-
-    paintCard();
-    $('#cardno').textContent = you.cardNo ? `Card no. ${you.cardNo}` : '';
-    $('#autodab').checked = autoDab;
-
-    // board: card picker while waiting, called numbers once the game runs
-    const drawn = new Set(st.drawn);
-    const taken = new Set(st.taken);
-    $('#board').classList.toggle('pick', lobby);
-    boardCells.forEach((cell, n) => {
-      let cls = 'bn';
-      if (lobby) {
-        if (n === you.cardNo) cls += ' mine';
-        else if (taken.has(n)) cls += ' taken';
-      } else {
-        if (drawn.has(n)) cls += ' on';
-        if (n === last) cls += ' last';
-      }
-      cell.className = cls;
-      cell.classList.toggle('hidden', !lobby && n > 75);
-      cell.setAttribute('aria-label', lobby ? `Card ${n}` : `Number ${n}`);
     });
-
-    // buttons
-    const start = $('#start');
-    start.classList.toggle('hidden', !lobby);
-    const meP = st.players.find((p) => p.id === me.playerId);
-    const ready = !!(meP && meP.ready);
-    if (st.isPublic) { start.textContent = ready ? 'READY ✓' : 'START'; start.disabled = online < 2; }
-    else { start.textContent = isHost ? 'START' : 'WAITING'; start.disabled = !isHost; }
-    $('#bingo').classList.toggle('hidden', !playing);
-    const manager = isHost && !st.isPublic;
-    $('#draw').classList.toggle('hidden', !(manager && playing));
-    $('#auto').classList.toggle('hidden', !(manager && playing));
-    $('#auto').value = String(st.autoSeconds || 0);
-    $('#newgame').classList.toggle('hidden', !(manager && ended));
-
-    // players
-    $('#playerhead').textContent = `Players (${st.players.length})`;
-    const list = $('#players');
-    list.replaceChildren();
-    st.players.forEach((p) => {
-      const s = document.createElement('span');
-      s.textContent = p.name + (p.id === me.playerId ? ' (you)' : '') + (lobby && st.isPublic && p.ready ? ' ✓' : '');
-      if (!p.connected) s.classList.add('off');
-      if (p.id === st.hostId && !st.isPublic) s.classList.add('host');
-      list.appendChild(s);
-    });
-
-    // winner overlay
-    const w = st.winner;
-    const showWin = ended && w && !dismissed;
-    $('#winner').classList.toggle('hidden', !showWin);
-    if (showWin) {
-      $('#wname').textContent = w.id === me.playerId ? 'You won! Nice dabbing.' : `${w.name} won this round.`;
-      const g = $('#wgrid');
-      g.replaceChildren();
-      w.card.forEach((n, i) => {
-        const c = document.createElement('div');
-        c.className = 'cell' + (w.line.includes(i) ? ' win marked' : '') + (n === 0 ? ' free' : '');
-        jitter(c, i);
-        c.innerHTML = `<span>${n === 0 ? '★' : n}</span>`;
-        g.appendChild(c);
-      });
-      $('#wnew').classList.toggle('hidden', !manager);
-    }
   }
+  if (autoBingoEnabled && selId && checkLocalWin()) claimBingo();
+});
 
-  /* ---------- buttons ---------- */
-  $('#start').onclick = () => {
-    if (st && st.isPublic) {
-      const mp = st.players.find((p) => p.id === me.playerId);
-      socket.emit('ready', { on: !(mp && mp.ready) });
-    } else socket.emit('start_game');
+socket.on('newRound', () => {
+  if (!currentStakeRoom) return;
+  locked = false; isPlaying = false; called.clear(); marks.clear(); selId = null;
+  $('lock-btn').style.display = 'block'; $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; $('lock-btn').style.background = 'var(--accent)';
+  $('lobby-btn').style.display = 'none';
+  document.querySelectorAll('.side-num.glow').forEach(e => e.classList.remove('glow'));
+  $('picker-bingo-header').style.display = 'none'; $('card-preview').innerHTML = '';
+  for (let i = 0; i < 5; i++) $('hist-' + i).textContent = i === 0 ? '--' : '';
+  $('g-called-count').textContent = '0/75'; closeModal('winner-modal');
+  renderGrid([]);
+  switchScreen('screen-picker');
+});
+
+function renderCardUI(target, id) {
+  const container = $(target); container.innerHTML = '';
+  const d = cards[id]; if (!d) return;
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+    const v = (r === 2 && c === 2) ? 'FREE' : d[c][r];
+    const div = document.createElement('div');
+    div.className = 'cell' + ((v === 'FREE' || marks.has(v)) ? ' marked' : '');
+    div.textContent = v === 'FREE' ? '★' : v;
+    if (target === 'grid-main') {
+      div.onclick = () => { if (called.has(v) || v === 'FREE') { div.classList.add('marked'); marks.add(v); haptic(); } };
+    }
+    container.appendChild(div);
+  }
+}
+function buildSidebar() {
+  const sb = $('sidebar-grid'); sb.innerHTML = '';
+  for (let r = 1; r <= 15; r++) for (let c = 0; c < 5; c++) {
+    const n = c * 15 + r, d = document.createElement('div');
+    d.className = 'side-num'; d.id = 'side-' + n; d.textContent = n; sb.appendChild(d);
+  }
+}
+
+function checkLocalWin() {
+  const d = cards[selId]; if (!d) return false;
+  const set = new Set(marks); set.add('FREE');
+  const hit = v => set.has(v), i5 = [0,1,2,3,4];
+  const at = (c, r) => (c === 2 && r === 2) ? 'FREE' : d[c][r];
+  for (let r = 0; r < 5; r++) if (i5.every(c => hit(at(c, r)))) return true;
+  for (let c = 0; c < 5; c++) if (i5.every(r => hit(at(c, r)))) return true;
+  if (i5.every(i => hit(at(i, i)))) return true;
+  if (i5.every(i => hit(at(i, 4 - i)))) return true;
+  return hit(d[0][0]) && hit(d[4][0]) && hit(d[0][4]) && hit(d[4][4]);
+}
+function claimBingo() { socket.emit('claimBingo', Array.from(marks)); }
+
+socket.on('winner', d => {
+  const isMe = d.cardId === selId && locked;
+  $('win-title').textContent = isMe ? 'YOU' : d.name;
+  $('win-card-id').textContent = d.cardId;
+  const grid = $('win-grid'); grid.innerHTML = '';
+  const calledSet = new Set(d.called || []);
+  const isWin = (r, c) => (d.pattern || []).some(p => p.r === r && p.c === c);
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+    const v = (r === 2 && c === 2) ? 'FREE' : d.card[c][r];
+    const marked = v === 'FREE' || calledSet.has(v);
+    const div = document.createElement('div');
+    div.style.cssText = 'width:100%;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;border-radius:5px;font-weight:bold;box-sizing:border-box;';
+    if (marked) {
+      div.style.background = '#0e754a'; div.style.color = 'white';
+      div.style.border = isWin(r, c) ? '3px solid #ff0000' : '2px solid transparent';
+      if (isWin(r, c)) div.style.boxShadow = '0 0 10px #ff0000';
+    } else { div.style.background = 'white'; div.style.color = 'black'; div.style.border = '2px solid transparent'; }
+    div.textContent = v === 'FREE' ? '★' : v;
+    grid.appendChild(div);
+  }
+  $('winner-modal').style.display = 'flex'; haptic();
+});
+socket.on('noWinner', () => showAlert('All 75 numbers were called. No winner this round.'));
+socket.on('notice', showAlert);
+
+function drawMiniPatterns() {
+  const render = (id, arr) => {
+    const el = $(id);
+    for (let i = 0; i < 25; i++) {
+      const d = document.createElement('div'); d.className = 'mini-cell' + (arr.includes(i) ? ' win' : '');
+      if (i === 12) { d.textContent = '★'; d.style.fontSize = '8px'; }
+      el.appendChild(d);
+    }
   };
-  $('#draw').onclick = () => socket.emit('draw');
-  $('#auto').onchange = (e) => socket.emit('set_auto', { seconds: Number(e.target.value) });
-  $('#newgame').onclick = () => socket.emit('new_game');
-  $('#wnew').onclick = () => socket.emit('new_game');
-  $('#wclose').onclick = () => { dismissed = true; $('#winner').classList.add('hidden'); };
-  $('#bingo').onclick = () => socket.emit('claim', null, (res) => { if (!res.ok) toast(res.error); });
-  $('#autodab').onchange = (e) => {
-    autoDab = e.target.checked;
-    localStorage.setItem('bingo-autodab', autoDab ? '1' : '0');
-    dabForMe();
-  };
-  $('#back').onclick = () => {
-    if (st && st.state === 'playing' && !confirm('Leave this game?')) return;
-    socket.emit('leave_room', null, () => {
-      me = null; you = null; st = null; saveSession();
-      $('#caller').dataset.key = '';
-      $('#winner').classList.add('hidden');
-      showStakes();
-    });
-  };
-  $('#code').onclick = async () => {
-    const url = `${location.origin}/?room=${st.code}`;
-    try { await navigator.clipboard.writeText(url); toast('Invite link copied.'); }
-    catch (e) { toast(`Invite link: ${url}`); }
-  };
-})();
+  render('pat-row', [10,11,12,13,14]); render('pat-col', [2,7,12,17,22]); render('pat-diag', [0,6,12,18,24]); render('pat-corn', [0,4,20,24]);
+}
+drawMiniPatterns();
 </script>
 </body>
 </html>
