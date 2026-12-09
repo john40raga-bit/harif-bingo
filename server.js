@@ -11,6 +11,9 @@ const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS) || 200; // per room
 const IDLE_MS = 10 * 60 * 1000; // empty rooms are deleted after this long
 const STAKES = [10, 20, 50, 100]; // table stakes in ETB
+const LOBBY_MS = 30 * 1000; // public table: countdown once 2+ players are seated
+const CALL_MS = 4 * 1000;   // public table: time between numbers
+const RESET_MS = 12 * 1000; // public table: pause after a win before the next round
 
 const app = express();
 const server = http.createServer(app);
@@ -100,16 +103,19 @@ function publicState(room) {
   return {
     code: room.code,
     stake: room.stake,
+    isPublic: room.isPublic,
+    timer: timerOf(room),
     hostId: room.hostId,
     state: room.state, // 'lobby' | 'playing' | 'ended'
     drawn: room.drawn,
     winner: room.winner,
-    autoSeconds: room.autoSeconds,
+    autoSeconds: room.autoTimer ? Math.round(room.autoMs / 1000) : 0,
     players: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, connected: p.connected })),
   };
 }
 
 function broadcast(room) {
+  scheduleStart(room);
   room.lastActive = Date.now();
   io.to(room.code).emit('state', publicState(room));
 }
@@ -132,14 +138,105 @@ function ensureHost(room) {
 function stopAuto(room) {
   if (room.autoTimer) clearInterval(room.autoTimer);
   room.autoTimer = null;
-  room.autoSeconds = 0;
+  room.autoMs = 0;
+  room.nextAt = 0;
+}
+
+function setAuto(room, ms) {
+  stopAuto(room);
+  room.autoMs = ms;
+  room.nextAt = Date.now() + ms;
+  room.autoTimer = setInterval(() => {
+    room.nextAt = Date.now() + ms;
+    drawNext(room);
+  }, ms);
+}
+
+function connectedCount(room) {
+  let n = 0;
+  room.players.forEach((p) => { if (p.connected) n++; });
+  return n;
+}
+
+// Which countdown (if any) the clients should show right now.
+function timerOf(room) {
+  const now = Date.now();
+  if (room.state === 'lobby' && room.startAt) return { kind: 'start', ms: Math.max(0, room.startAt - now) };
+  if (room.state === 'playing' && room.autoTimer && room.nextAt) return { kind: 'call', ms: Math.max(0, room.nextAt - now) };
+  if (room.state === 'ended' && room.resetAt) return { kind: 'reset', ms: Math.max(0, room.resetAt - now) };
+  return null;
+}
+
+// Public tables start by themselves once two or more players are seated.
+function scheduleStart(room) {
+  const wait = room.isPublic && room.state === 'lobby' && connectedCount(room) >= 2;
+  if (wait && !room.startTimer) {
+    room.startAt = Date.now() + LOBBY_MS;
+    room.startTimer = setTimeout(() => {
+      room.startTimer = null;
+      room.startAt = 0;
+      if (room.state === 'lobby' && connectedCount(room) >= 2) beginGame(room);
+      else broadcast(room);
+    }, LOBBY_MS);
+  } else if (!wait && room.startTimer) {
+    clearTimeout(room.startTimer);
+    room.startTimer = null;
+    room.startAt = 0;
+  }
+}
+
+function beginGame(room) {
+  if (room.startTimer) clearTimeout(room.startTimer);
+  room.startTimer = null;
+  room.startAt = 0;
+  room.state = 'playing';
+  room.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
+  room.drawn = [];
+  room.winner = null;
+  room.players.forEach((p) => {
+    p.joinIndex = 0;
+    p.marks.clear();
+  });
+  if (room.isPublic) setAuto(room, CALL_MS);
+  broadcast(room);
+}
+
+// A round is over. Public tables begin the next round on their own after a short pause.
+function endRound(room) {
+  room.state = 'ended';
+  stopAuto(room);
+  if (room.isPublic) {
+    room.resetAt = Date.now() + RESET_MS;
+    room.resetTimer = setTimeout(() => resetRoom(room), RESET_MS);
+  }
+}
+
+// Back to the lobby with fresh cards for everyone.
+function resetRoom(room) {
+  if (room.resetTimer) clearTimeout(room.resetTimer);
+  room.resetTimer = null;
+  room.resetAt = 0;
+  stopAuto(room);
+  room.state = 'lobby';
+  room.drawn = [];
+  room.pool = [];
+  room.winner = null;
+  if (room.isPublic) room.players.forEach((p, id) => { if (!p.connected) room.players.delete(id); });
+  if (!room.players.size) return deleteRoom(room);
+  ensureHost(room);
+  room.players.forEach((p) => {
+    p.card = makeCard();
+    p.marks.clear();
+    p.joinIndex = 0;
+    if (p.connected && p.socketId) io.to(p.socketId).emit('you', youPayload(p));
+  });
+  broadcast(room);
 }
 
 function drawNext(room) {
   if (room.state !== 'playing') return;
   if (!room.pool.length) {
-    room.state = 'ended';
-    stopAuto(room);
+    endRound(room);
     return broadcast(room);
   }
   room.drawn.push(room.pool.pop());
@@ -158,8 +255,13 @@ function createRoom(stake, isPublic) {
     drawn: [],
     pool: [],
     winner: null,
-    autoSeconds: 0,
+    autoMs: 0,
     autoTimer: null,
+    nextAt: 0,
+    startTimer: null,
+    startAt: 0,
+    resetTimer: null,
+    resetAt: 0,
     lastActive: Date.now(),
   };
   rooms.set(code, room);
@@ -168,6 +270,8 @@ function createRoom(stake, isPublic) {
 
 function deleteRoom(room) {
   stopAuto(room);
+  clearTimeout(room.startTimer);
+  clearTimeout(room.resetTimer);
   rooms.delete(room.code);
 }
 
@@ -286,49 +390,27 @@ io.on('connection', (socket) => {
   socket.on('start_game', () => {
     const { room } = hostCtx();
     if (!room || room.state !== 'lobby') return;
-    room.state = 'playing';
-    room.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
-    room.drawn = [];
-    room.winner = null;
-    room.players.forEach((p) => {
-      p.joinIndex = 0;
-      p.marks.clear();
-    });
-    broadcast(room);
+    if (room.isPublic && connectedCount(room) < 2) return;
+    beginGame(room);
   });
 
   socket.on('draw', () => {
     const { room } = hostCtx();
-    if (room) drawNext(room);
+    if (room && !room.isPublic) drawNext(room);
   });
 
   socket.on('set_auto', (d) => {
     const { room } = hostCtx();
-    if (!room || room.state !== 'playing') return;
+    if (!room || room.isPublic || room.state !== 'playing') return;
     const seconds = Math.round(Number(d && d.seconds)) || 0;
     stopAuto(room);
-    if (seconds >= 3 && seconds <= 60) {
-      room.autoSeconds = seconds;
-      room.autoTimer = setInterval(() => drawNext(room), seconds * 1000);
-    }
+    if (seconds >= 3 && seconds <= 60) setAuto(room, seconds * 1000);
     broadcast(room);
   });
 
   socket.on('new_game', () => {
     const { room } = hostCtx();
-    if (!room) return;
-    stopAuto(room);
-    room.state = 'lobby';
-    room.drawn = [];
-    room.pool = [];
-    room.winner = null;
-    room.players.forEach((p) => {
-      p.card = makeCard();
-      p.marks.clear();
-      p.joinIndex = 0;
-      if (p.connected && p.socketId) io.to(p.socketId).emit('you', youPayload(p));
-    });
-    broadcast(room);
+    if (room && !room.isPublic) resetRoom(room);
   });
 
   // Dab or un-dab a square. The server only accepts numbers that were actually called.
@@ -351,9 +433,8 @@ io.on('connection', (socket) => {
     if (!room || !p || room.state !== 'playing') return cb({ ok: false, error: 'The game is not running.' });
     const line = findLine(p.card, validSet(room, p));
     if (!line) return cb({ ok: false, error: "Not a bingo yet. Keep dabbing." });
-    room.state = 'ended';
     room.winner = { id: p.id, name: p.name, card: p.card, line };
-    stopAuto(room);
+    endRound(room);
     cb({ ok: true });
     broadcast(room);
   });
