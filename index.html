@@ -57,10 +57,6 @@
   .mini-hd div { text-align:center; font-weight:900; font-size:13px; border-radius:4px; padding:2px 0; color:#fff; }
   .card-box .bingo-grid { width:auto; gap:3px; padding:4px; box-sizing:border-box; border-width:1px; }
   .card-box .cell { width:auto; height:auto; aspect-ratio:1; font-size:15px; }
-  .count-row { display:flex; align-items:center; justify-content:center; gap:10px; margin-bottom:8px; font-size:13px; font-weight:bold; }
-  #count-btns { display:flex; gap:6px; }
-  .count-btn { width:38px; height:34px; border-radius:8px; border:1px solid var(--accent); background:rgba(0,0,0,.5); color:#fff; font-weight:800; font-size:15px; cursor:pointer; }
-  .count-btn.on { background:var(--accent); color:#000; }
   #chosen-list { display:flex; flex-wrap:wrap; gap:14px; justify-content:center; margin:12px 0 6px; }
   .mini-card { position:relative; width:96px; background:rgba(0,0,0,.55); border:1px solid var(--gold); border-radius:8px; padding:4px; box-sizing:border-box; }
   .mini-card .mc-title { font-size:10px; color:var(--gold); text-align:center; font-weight:800; margin-bottom:3px; }
@@ -136,7 +132,6 @@
   </div>
   <div id="p-ongoing-status">Game in Progress - Called: <span id="p-called-count" style="color:white; font-size:16px;">0</span>/75<br><span style="font-size:10px; color:white; font-weight:normal;">Please wait for next round</span></div>
   <div id="pick-info"></div>
-  <div class="count-row" id="count-row"><span>How many cards?</span><div id="count-btns"></div></div>
   <div style="display:grid; grid-template-columns:repeat(10,1fr); gap:4px; max-height:40vh; overflow-y:auto; margin-bottom:10px;" id="grid-100"></div>
   <div id="chosen-list"></div>
   <div class="btn-row">
@@ -277,8 +272,6 @@ function leavePickerRoom() {
   switchScreen('screen-stake');
 }
 
-let wantCount = 1;   // how many cards the player says they want this round
-
 socket.on('roomJoined', d => {
   currentStakeRoom = d.room.id; maxCards = d.maxCards || 4;
   called.clear(); marks.clear(); d.called.forEach(n => called.add(n));
@@ -286,8 +279,6 @@ socket.on('roomJoined', d => {
   Object.assign(cards, d.cards || {});
   myCardIds = (d.cardIds || []).slice(); chosen = [];
   locked = myCardIds.length > 0;
-  if (locked) wantCount = myCardIds.length;
-  if (wantCount > maxCards) wantCount = maxCards;
   buildBoard(); updateCalledUI();
   $('g-no').textContent = d.room.game;
 
@@ -295,28 +286,12 @@ socket.on('roomJoined', d => {
   renderGrid(d.taken);
   if (locked) { $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true; }
   else { $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; }
-  buildCountButtons(); renderChosen(); highlightSelection();
+  renderChosen(); highlightSelection();
   updateLobbyBtn();
   switchScreen('screen-picker');
 });
 
-// ---------- picker: choose how many cards, then pick them ----------
-function buildCountButtons() {
-  const box = $('count-btns'); box.innerHTML = '';
-  for (let n = 1; n <= maxCards; n++) {
-    const b = document.createElement('button');
-    b.className = 'count-btn' + (n === wantCount ? ' on' : ''); b.textContent = n;
-    b.onclick = () => setWantCount(n);
-    box.appendChild(b);
-  }
-  $('count-row').style.display = locked ? 'none' : 'flex';
-}
-function setWantCount(n) {
-  if (locked) return;
-  wantCount = n;
-  if (chosen.length > n) chosen = chosen.slice(0, n);   // keep the first picks, drop the extras
-  buildCountButtons(); renderChosen(); highlightSelection();
-}
+// ---------- picker: tap a card to pick it, tap again to un-pick ----------
 function renderGrid(taken) {
   const g = $('grid-100'); g.innerHTML = '';
   for (let i = 1; i <= 100; i++) {
@@ -328,10 +303,7 @@ function renderGrid(taken) {
       const k = chosen.indexOf(i);
       if (k >= 0) chosen.splice(k, 1);
       else {
-        if (chosen.length >= wantCount) {
-          if (wantCount === 1) chosen = [];            // single-card mode: tapping another card swaps it
-          else return showAlert(`You chose ${wantCount} cards. Raise the number above to pick more.`);
-        }
+        if (chosen.length >= maxCards) return showAlert(`You can pick up to ${maxCards} cards.`);
         chosen.push(i);
       }
       if (!cards[i]) socket.emit('previewCard', i);    // fetch the numbers of a card we haven't seen yet
@@ -344,10 +316,9 @@ function renderGrid(taken) {
 function highlightSelection() {
   const mine = locked ? myCardIds : chosen;
   document.querySelectorAll('.num-pick').forEach(e => e.classList.toggle('selected', mine.includes(Number(e.id.slice(7)))));
-  const left = wantCount - chosen.length;
   $('pick-info').textContent = locked ? `Your cards: ${myCardIds.join(', ')}`
-    : left > 0 ? `Pick ${left} more card${left > 1 ? 's' : ''} (${chosen.length}/${wantCount})`
-    : 'All set! Press START.';
+    : chosen.length === 0 ? 'Tap a number to pick a card. Tap more numbers to add more cards.'
+    : `${chosen.length} card${chosen.length > 1 ? 's' : ''} picked (${chosen.join(', ')}). Tap more to add, or press START.`;
 }
 // every chosen card shown small, each with an x to cancel it
 function renderChosen() {
@@ -386,15 +357,14 @@ socket.on('taken', arr => {
 });
 function lockChoice() {
   if (isPlaying || locked) return;
-  const left = wantCount - chosen.length;
-  if (left > 0) return showAlert(`Pick ${left} more card${left > 1 ? 's' : ''} first (you chose ${wantCount}).`);
+  if (chosen.length === 0) return showAlert('Pick at least one card first.');
   socket.emit('pickCards', chosen);
 }
 socket.on('cardsLocked', ({ cardIds, cards: map }) => {
   Object.assign(cards, map);
-  myCardIds = cardIds.slice(); chosen = []; locked = true; wantCount = myCardIds.length;
+  myCardIds = cardIds.slice(); chosen = []; locked = true;
   $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true;
-  buildCountButtons(); renderChosen(); highlightSelection(); updateLobbyBtn();
+  renderChosen(); highlightSelection(); updateLobbyBtn();
 });
 function updateLobbyBtn() {
   const b = $('lobby-btn');
@@ -436,7 +406,7 @@ socket.on('newRound', () => {
   $('lobby-btn').style.display = 'none';
   $('cards-list').innerHTML = '';
   updateCalledUI(); closeModal('winner-modal');
-  buildCountButtons(); renderChosen();
+  renderChosen();
   renderGrid([]);
   switchScreen('screen-picker');
 });
