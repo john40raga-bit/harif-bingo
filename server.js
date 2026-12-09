@@ -17,6 +17,7 @@ const JOIN_SECONDS = 40;     // lobby countdown before a game starts
 const CALL_MS = 3000;        // time between called balls
 const RESET_MS = 2500;       // pause after a win before the next round
 const MIN_PLAYERS = 2;       // players needed to start
+const MAX_CARDS = 4;         // cards one player may hold in a game
 const RANGES = [[1, 15], [16, 30], [31, 45], [46, 60], [61, 75]]; // B I N G O
 
 // ---------- Helpers ----------
@@ -85,7 +86,7 @@ const rooms = {};
 });
 
 const channel = id => `room_${id}`;
-const readyPlayers = room => [...room.players.values()].filter(p => p.cardId);
+const readyPlayers = room => [...room.players.values()].filter(p => p.cardIds.length > 0);
 
 function publicRoomState(room) {
   return {
@@ -110,7 +111,7 @@ function resetRoom(room) {
   // keep connected players, drop disconnected ones, clear everyone's card
   for (const [pid, p] of room.players) {
     if (!p.socketId) room.players.delete(pid);
-    else p.cardId = null;
+    else p.cardIds = [];
   }
   io.to(channel(room.id)).emit('newRound', { game: room.game, timer: room.timer });
 }
@@ -177,7 +178,7 @@ io.on('connection', socket => {
     if (p && p.socketId === socket.id) {
       // during a game, keep the seat so a refresh can reconnect
       if (room.phase === 'JOINING' || removeFully) {
-        if (p.cardId) room.taken.delete(p.cardId);
+        p.cardIds.forEach(id => room.taken.delete(id));
         room.players.delete(p.playerId);
         io.to(channel(room.id)).emit('taken', [...room.taken]);
       } else {
@@ -200,7 +201,7 @@ io.on('connection', socket => {
     let p = room.players.get(playerId);
     if (p) { p.socketId = socket.id; p.name = cleanName(name); }
     else {
-      p = { playerId, name: cleanName(name), socketId: socket.id, cardId: null };
+      p = { playerId, name: cleanName(name), socketId: socket.id, cardIds: [] };
       room.players.set(playerId, p);
     }
 
@@ -208,9 +209,10 @@ io.on('connection', socket => {
       room: publicRoomState(room),
       taken: [...room.taken],
       called: room.called,
-      cardId: p.cardId,
-      card: p.cardId ? cards[p.cardId] : null,
-      cardCount: CARD_COUNT
+      cardIds: p.cardIds,
+      cards: Object.fromEntries(p.cardIds.map(id => [id, cards[id]])),
+      cardCount: CARD_COUNT,
+      maxCards: MAX_CARDS
     });
   });
 
@@ -219,36 +221,43 @@ io.on('connection', socket => {
     if (cards[id]) socket.emit('cardPreview', { id, card: cards[id] });
   });
 
-  socket.on('pickCard', id => {
-    id = Number(id);
+  socket.on('pickCards', ids => {
     const room = currentRoom();
     const p = currentPlayer();
-    if (!room || !p || !cards[id]) return;
+    if (!room || !p || !Array.isArray(ids)) return;
+    ids = [...new Set(ids.map(Number))].filter(id => cards[id]).slice(0, MAX_CARDS);
+    if (!ids.length) return;
     if (room.phase !== 'JOINING') return socket.emit('notice', 'A game is already running. You will join the next round.');
-    if (room.taken.has(id) && p.cardId !== id) return socket.emit('notice', 'That card was just taken. Pick another one.');
-
-    if (p.cardId) room.taken.delete(p.cardId); // allow changing cards before the game starts
-    p.cardId = id;
-    room.taken.add(id);
-    socket.emit('cardLocked', { cardId: id, card: cards[id] });
+    if (ids.some(id => room.taken.has(id) && !p.cardIds.includes(id))) {
+      return socket.emit('notice', 'One of those cards was just taken. Pick again.');
+    }
+    p.cardIds.forEach(id => room.taken.delete(id)); // changing picks before the game starts is allowed
+    p.cardIds = ids;
+    ids.forEach(id => room.taken.add(id));
+    socket.emit('cardsLocked', { cardIds: ids, cards: Object.fromEntries(ids.map(id => [id, cards[id]])) });
     io.to(channel(room.id)).emit('taken', [...room.taken]);
   });
 
   socket.on('claimBingo', marks => {
     const room = currentRoom();
     const p = currentPlayer();
-    if (!room || !p || room.phase !== 'PLAYING' || !p.cardId) return;
+    if (!room || !p || room.phase !== 'PLAYING' || !p.cardIds.length) return;
     if (!Array.isArray(marks)) return;
 
-    const card = cards[p.cardId];
-    const pattern = findWinningPattern(card, room.called, marks.map(Number));
+    // check every card this player holds; the first one with a pattern wins
+    let winId = null, pattern = null;
+    for (const id of p.cardIds) {
+      pattern = findWinningPattern(cards[id], room.called, marks.map(Number));
+      if (pattern) { winId = id; break; }
+    }
+    const card = winId && cards[winId];
     if (!pattern) return socket.emit('notice', 'Not a bingo yet. Check that your squares are called and marked.');
 
     clearInterval(room.callTimer);
     room.phase = 'ENDED';
     io.to(channel(room.id)).emit('winner', {
       name: p.name,
-      cardId: p.cardId,
+      cardId: winId,
       card,
       pattern,
       called: room.called
