@@ -1,17 +1,16 @@
 {
-  "name": "multiplayer-bingo",
+  "name": "web-bingo",
   "version": "1.0.0",
-  "description": "Real-time multiplayer bingo with Socket.IO",
+  "description": "Free multiplayer bingo for the web, built with Express and Socket.IO",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js"
-  },
-  "engines": {
-    "node": ">=18"
+    "start": "node server.js"
   },
   "dependencies": {
-    "express": "^4.19.2",
-    "socket.io": "^4.7.5"
+    "express": "^4.18.2",
+    "socket.io": "^4.7.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
   }
 }
