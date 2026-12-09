@@ -14,6 +14,9 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { pingInterval: 20000, pingTimeout: 20000 });
 
+// Render pings this to know the service is up
+app.get('/healthz', (_req, res) => res.send('ok'));
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 /* ---------- helpers ---------- */
@@ -319,4 +322,5 @@ setInterval(() => {
   });
 }, 60 * 1000).unref();
 
-server.listen(PORT, () => console.log(`Bingo running on http://localhost:${PORT}`));
+// Render provides PORT and expects the app to listen on all interfaces
+server.listen(PORT, '0.0.0.0', () => console.log(`Bingo running on port ${PORT}`));
