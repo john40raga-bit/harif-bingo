@@ -24,12 +24,28 @@
   .stat-box { flex:1; background:rgba(0,0,0,.4); border:1px solid var(--accent); border-radius:8px; padding:6px; text-align:center; }
   .stat-box span { display:block; font-size:9px; color:var(--accent); text-transform:uppercase; }
   .stat-box b { font-size:13px; color:#fff; }
-  .history-strip { display:flex; gap:8px; margin-bottom:15px; justify-content:center; height:60px; }
-  .ball-history { width:55px; height:55px; border-radius:50%; background:#111; border:2px solid var(--accent); display:flex; align-items:center; justify-content:center; font-size:15px; opacity:.4; font-weight:bold; color:#fff; }
-  .ball-history.latest { opacity:1; transform:scale(1.15); background:var(--accent); color:black; border-color:white; font-size:17px; }
-  .sidebar-container { width:100px; background:rgba(0,0,0,.5); display:grid; grid-template-columns:repeat(5,1fr); gap:2px; padding:5px; border-radius:8px; align-content:start; }
-  .side-num { font-size:10px; color:#777; text-align:center; height:20px; display:flex; align-items:center; justify-content:center; }
-  .side-num.glow { background:var(--glow); color:black !important; font-weight:bold; border-radius:3px; }
+  /* ---- calling page ---- */
+  #screen-game { background:linear-gradient(#0b1030,#070a1c); --c-b:#1ec8f0; --c-i:#8b5cf6; --c-n:#ec4899; --c-g:#f59e0b; --c-o:#84cc16; --panel:#121738; --line:#232a5a; }
+  .g-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:10px; }
+  .g-stat { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:8px 4px; text-align:center; }
+  .g-stat span { display:block; font-size:11px; color:#7f8bd0; }
+  .g-stat b { font-size:20px; color:#fff; }
+  .ball-strip { display:flex; align-items:center; gap:8px; padding:10px 4px; overflow:hidden; border-bottom:1px solid var(--line); margin-bottom:10px; min-height:66px; }
+  .ball { flex:0 0 auto; width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:15px; color:#fff; }
+  .ball.latest { width:62px; height:62px; font-size:22px; flex-direction:column; line-height:1; border:3px solid #ffffff55; }
+  .ball.latest small { font-size:11px; opacity:.9; }
+  .ball.L-B { background:var(--c-b); } .ball.L-I { background:var(--c-i); } .ball.L-N { background:var(--c-n); } .ball.L-G { background:var(--c-g); color:#1b1500; } .ball.L-O { background:var(--c-o); color:#102000; }
+  .call-board { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:8px; display:flex; flex-direction:column; gap:5px; }
+  .call-row { display:grid; grid-template-columns:30px repeat(15,1fr); gap:3px; align-items:center; }
+  .row-letter { width:28px; height:28px; border-radius:7px; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:14px; color:#fff; }
+  .row-B .row-letter { background:var(--c-b); } .row-I .row-letter { background:var(--c-i); } .row-N .row-letter { background:var(--c-n); } .row-G .row-letter { background:var(--c-g); color:#1b1500; } .row-O .row-letter { background:var(--c-o); color:#102000; }
+  .bn { height:24px; border-radius:5px; background:#0e1230; color:#6e78b4; font-size:9px; display:flex; align-items:center; justify-content:center; }
+  .bn.on { background:#ff9f1a; color:#1b1000; font-weight:800; }
+  .bn.latest { background:#ff2d8a; color:#fff; transform:scale(1.25); z-index:1; box-shadow:0 0 8px #ff2d8a99; }
+  #watch-panel { display:none; margin-top:12px; background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:26px 16px; text-align:center; }
+  #watch-panel h3 { margin:0 0 10px; color:#22d3ee; font-size:22px; }
+  #watch-panel p { margin:0; color:#8e98d6; line-height:1.5; }
+  #play-panel { display:none; margin-top:10px; }
   .bingo-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; width:280px; background:rgba(0,0,0,.6); padding:8px; border-radius:8px; border:2px solid var(--gold); margin:0 auto; box-sizing:content-box; }
   .bingo-header { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; width:280px; margin:0 auto 5px auto; transform-origin:bottom center; }
   .header-letter { display:flex; align-items:center; justify-content:center; font-size:24px; font-weight:900; color:white; text-shadow:1px 1px 2px black; border-radius:5px; height:40px; }
@@ -112,26 +128,33 @@
 
 <!-- GAME -->
 <div id="screen-game" class="screen">
-  <div class="header-stats">
-    <div class="stat-box"><span>Room</span><b id="g-room">--</b></div>
-    <div class="stat-box"><span>Game #</span><b id="g-no">--</b></div>
-    <div class="stat-box"><span>Players</span><b id="g-players">0</b></div>
-    <div class="stat-box"><span>Call</span><b id="g-called-count">0/75</b></div>
+  <div class="top-row" style="display:flex; gap:8px; margin-bottom:10px;">
+    <button class="main-btn" style="background:#232a5a; color:#fff; margin:0; padding:10px; font-size:14px; width:auto;" onclick="backFromGame()">&larr; Back</button>
+    <div style="flex:1; text-align:center; align-self:center; color:#7f8bd0; font-size:13px;" id="g-room">--</div>
+    <button class="main-btn" style="background:#232a5a; color:#fff; margin:0; padding:10px; font-size:14px; width:auto;" onclick="document.getElementById('bingo-help-modal').style.display='flex'">Rules</button>
   </div>
-  <div class="history-strip">
-    <div class="ball-history" id="hist-4"></div><div class="ball-history" id="hist-3"></div><div class="ball-history" id="hist-2"></div><div class="ball-history" id="hist-1"></div><div class="ball-history latest" id="hist-0">--</div>
+  <div class="g-stats">
+    <div class="g-stat"><span>Card</span><b id="g-card">--</b></div>
+    <div class="g-stat"><span>Game #</span><b id="g-no">--</b></div>
+    <div class="g-stat"><span>Players</span><b id="g-players">0</b></div>
+    <div class="g-stat"><span>Call</span><b id="g-called-count">0/75</b></div>
   </div>
-  <div style="display:flex; flex:1; overflow:hidden; gap:10px;">
-    <div class="sidebar-container" id="sidebar-grid"></div>
-    <div class="card-container" style="display:flex; flex-direction:column;">
-      <div class="bingo-header" style="transform:scale(0.85);">
-        <div class="header-letter b-col">B</div><div class="header-letter i-col">I</div><div class="header-letter n-col">N</div><div class="header-letter g-col">G</div><div class="header-letter o-col">O</div>
-      </div>
-      <div id="grid-main" class="bingo-grid" style="transform:scale(0.85); transform-origin:top center; margin-bottom:-20px;"></div>
-      <div class="toggle-row"><span>Auto-Mark</span><label class="switch"><input type="checkbox" id="toggle-automark" onchange="autoMarkEnabled=this.checked"><span class="slider"></span></label></div>
-      <div class="toggle-row"><span>Auto-Call BINGO!</span><label class="switch"><input type="checkbox" id="toggle-autobingo" onchange="autoBingoEnabled=this.checked"><span class="slider"></span></label></div>
-      <button class="main-btn" style="height:60px; margin-top:10px;" onclick="claimBingo()">BINGO!</button>
+  <div class="ball-strip" id="ball-strip"></div>
+  <div class="call-board" id="call-board"></div>
+
+  <div id="watch-panel">
+    <h3>Watching</h3>
+    <p id="watch-text">A game is in progress. You can join in the next round.</p>
+  </div>
+
+  <div id="play-panel">
+    <div class="bingo-header" style="transform:scale(0.85); margin-bottom:0;">
+      <div class="header-letter b-col">B</div><div class="header-letter i-col">I</div><div class="header-letter n-col">N</div><div class="header-letter g-col">G</div><div class="header-letter o-col">O</div>
     </div>
+    <div id="grid-main" class="bingo-grid" style="transform:scale(0.85); transform-origin:top center; margin-bottom:-20px;"></div>
+    <div class="toggle-row"><span>Auto-Mark</span><label class="switch"><input type="checkbox" id="toggle-automark" onchange="autoMarkEnabled=this.checked"><span class="slider"></span></label></div>
+    <div class="toggle-row"><span>Auto-Call BINGO!</span><label class="switch"><input type="checkbox" id="toggle-autobingo" onchange="autoBingoEnabled=this.checked"><span class="slider"></span></label></div>
+    <button class="main-btn" style="height:60px; margin-top:10px;" onclick="claimBingo()">BINGO!</button>
   </div>
 </div>
 
@@ -222,6 +245,7 @@ socket.on('rooms', list => {
     $('p-ongoing-status').style.display = 'none';
     if (!locked) { $('lock-btn').disabled = false; $('lock-btn').textContent = 'START'; $('lock-btn').style.background = 'var(--accent)'; }
   }
+  updateLobbyBtn();
 });
 
 function joinRoom(stake) {
@@ -240,21 +264,19 @@ socket.on('roomJoined', d => {
   called.clear(); marks.clear(); d.called.forEach(n => called.add(n));
   isPlaying = d.room.phase === 'PLAYING';
   if (d.card) cards[d.cardId] = d.card;
-  buildSidebar();
-  d.called.forEach(n => { const s = $('side-' + n); if (s) s.classList.add('glow'); });
-  $('g-no').textContent = d.room.game; $('g-called-count').textContent = d.called.length + '/75';
-  const rev = d.called.slice(-5).reverse();
-  for (let i = 0; i < 5; i++) $('hist-' + i).textContent = rev[i] !== undefined ? formatBall(rev[i]) : (i === 0 ? '--' : '');
+  buildBoard(); updateCalledUI();
+  $('g-no').textContent = d.room.game;
 
   if (d.cardId && d.room.phase === 'PLAYING') {            // came back to a running game
     selId = d.cardId; locked = true;
-    renderCardUI('grid-main', selId); switchScreen('screen-game'); return;
+    goToGame(); return;
   }
   selId = d.cardId || null; locked = !!d.cardId;
   renderGrid(d.taken);
   $('picker-bingo-header').style.display = 'none'; $('card-preview').innerHTML = '';
-  if (locked) { $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true; $('lobby-btn').style.display = 'block'; }
-  else { $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; $('lobby-btn').style.display = 'none'; }
+  if (locked) { $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true; }
+  else { $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; }
+  updateLobbyBtn();
   switchScreen('screen-picker');
 });
 
@@ -293,10 +315,24 @@ function lockChoice() {
 }
 socket.on('cardLocked', ({ cardId, card }) => {
   selId = cardId; cards[cardId] = card; locked = true;
-  $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true; $('lobby-btn').style.display = 'block';
+  $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true; updateLobbyBtn();
   renderCardUI('card-preview', cardId);
 });
-function goToGame() { switchScreen('screen-game'); renderCardUI('grid-main', selId); buildSidebar(); called.forEach(n => { const s = $('side-' + n); if (s) s.classList.add('glow'); }); }
+function updateLobbyBtn() {
+  const b = $('lobby-btn');
+  if (locked) { b.style.display = 'block'; b.textContent = 'OPEN GAME'; }
+  else if (isPlaying) { b.style.display = 'block'; b.textContent = 'WATCH'; }
+  else b.style.display = 'none';
+}
+function goToGame() {
+  switchScreen('screen-game');
+  buildBoard(); updateCalledUI();
+  $('g-card').textContent = locked && selId ? selId : '--';
+  $('play-panel').style.display = locked ? 'block' : 'none';
+  $('watch-panel').style.display = locked ? 'none' : 'block';
+  if (locked) renderCardUI('grid-main', selId);
+}
+function backFromGame() { switchScreen('screen-picker'); updateLobbyBtn(); }
 
 // ---------- game ----------
 socket.on('gameStarted', d => {
@@ -308,11 +344,8 @@ socket.on('gameStarted', d => {
 socket.on('ball', d => {
   called.add(d.ball);
   $('g-no').textContent = d.gameNo; $('g-players').textContent = d.players;
-  $('g-called-count').textContent = d.count + '/75';
-  if (!$('screen-game').classList.contains('active')) return;
-  const rev = [...d.history].reverse();
-  for (let i = 0; i < 5; i++) $('hist-' + i).textContent = rev[i] !== undefined ? formatBall(rev[i]) : '';
-  const s = $('side-' + d.ball); if (s) s.classList.add('glow');
+  updateCalledUI();
+  if (!$('screen-game').classList.contains('active') || !locked) return;
 
   if (autoMarkEnabled && selId) {
     document.querySelectorAll('#grid-main .cell').forEach(cell => {
@@ -329,10 +362,8 @@ socket.on('newRound', () => {
   locked = false; isPlaying = false; called.clear(); marks.clear(); selId = null;
   $('lock-btn').style.display = 'block'; $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; $('lock-btn').style.background = 'var(--accent)';
   $('lobby-btn').style.display = 'none';
-  document.querySelectorAll('.side-num.glow').forEach(e => e.classList.remove('glow'));
   $('picker-bingo-header').style.display = 'none'; $('card-preview').innerHTML = '';
-  for (let i = 0; i < 5; i++) $('hist-' + i).textContent = i === 0 ? '--' : '';
-  $('g-called-count').textContent = '0/75'; closeModal('winner-modal');
+  updateCalledUI(); closeModal('winner-modal');
   renderGrid([]);
   switchScreen('screen-picker');
 });
@@ -351,12 +382,40 @@ function renderCardUI(target, id) {
     container.appendChild(div);
   }
 }
-function buildSidebar() {
-  const sb = $('sidebar-grid'); sb.innerHTML = '';
-  for (let r = 1; r <= 15; r++) for (let c = 0; c < 5; c++) {
-    const n = c * 15 + r, d = document.createElement('div');
-    d.className = 'side-num'; d.id = 'side-' + n; d.textContent = n; sb.appendChild(d);
+const ROWS = ['B', 'I', 'N', 'G', 'O'];
+function letterOf(n) { return ROWS[Math.min(4, Math.floor((n - 1) / 15))]; }
+function buildBoard() {
+  const bd = $('call-board'); bd.innerHTML = '';
+  ROWS.forEach((L, r) => {
+    const row = document.createElement('div'); row.className = 'call-row row-' + L;
+    const lt = document.createElement('div'); lt.className = 'row-letter'; lt.textContent = L; row.appendChild(lt);
+    for (let c = 1; c <= 15; c++) {
+      const n = r * 15 + c, d = document.createElement('div');
+      d.className = 'bn'; d.id = 'bn-' + n; d.textContent = n; row.appendChild(d);
+    }
+    bd.appendChild(row);
+  });
+}
+// redraws the called-number board and the row of recent balls from the `called` set
+function updateCalledUI() {
+  const list = Array.from(called);
+  document.querySelectorAll('.bn').forEach(e => e.classList.remove('on', 'latest'));
+  list.forEach(n => { const e = $('bn-' + n); if (e) e.classList.add('on'); });
+  const last = list[list.length - 1];
+  if (last !== undefined) { const e = $('bn-' + last); if (e) e.classList.add('latest'); }
+
+  const strip = $('ball-strip'); strip.innerHTML = '';
+  if (last === undefined) {
+    const b = document.createElement('div'); b.className = 'ball latest L-B'; b.textContent = '--'; strip.appendChild(b);
+  } else {
+    list.slice(-7).reverse().forEach((n, i) => {
+      const b = document.createElement('div'); b.className = 'ball L-' + letterOf(n) + (i === 0 ? ' latest' : '');
+      if (i === 0) { const sm = document.createElement('small'); sm.textContent = letterOf(n); b.appendChild(sm); b.appendChild(document.createTextNode(n)); }
+      else b.textContent = n;
+      strip.appendChild(b);
+    });
   }
+  $('g-called-count').textContent = list.length + '/75';
 }
 
 function checkLocalWin() {
