@@ -10,6 +10,7 @@ const { Server } = require('socket.io');
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS) || 200; // per room
 const IDLE_MS = 10 * 60 * 1000; // empty rooms are deleted after this long
+const STAKES = [10, 20, 50, 100]; // table stakes in ETB
 
 const app = express();
 const server = http.createServer(app);
@@ -98,6 +99,7 @@ const youPayload = (p) => ({
 function publicState(room) {
   return {
     code: room.code,
+    stake: room.stake,
     hostId: room.hostId,
     state: room.state, // 'lobby' | 'playing' | 'ended'
     drawn: room.drawn,
@@ -144,6 +146,26 @@ function drawNext(room) {
   broadcast(room);
 }
 
+function createRoom(stake, isPublic) {
+  const code = makeCode();
+  const room = {
+    code,
+    stake,
+    isPublic,
+    hostId: null,
+    state: 'lobby',
+    players: new Map(),
+    drawn: [],
+    pool: [],
+    winner: null,
+    autoSeconds: 0,
+    autoTimer: null,
+    lastActive: Date.now(),
+  };
+  rooms.set(code, room);
+  return room;
+}
+
 function deleteRoom(room) {
   stopAuto(room);
   rooms.delete(room.code);
@@ -168,25 +190,52 @@ io.on('connection', (socket) => {
     const name = cleanName(d && d.name);
     if (!name) return cb({ ok: false, error: 'Enter a name first.' });
 
-    const code = makeCode();
-    const room = {
-      code,
-      hostId: null,
-      state: 'lobby',
-      players: new Map(),
-      drawn: [],
-      pool: [],
-      winner: null,
-      autoSeconds: 0,
-      autoTimer: null,
-      lastActive: Date.now(),
-    };
-    rooms.set(code, room);
+    const stake = STAKES.includes(Number(d && d.stake)) ? Number(d.stake) : STAKES[0];
+    const room = createRoom(stake, false);
+    const code = room.code;
     const p = newPlayer(room, name);
     room.hostId = p.id;
     attach(socket, room, p);
     cb({ ok: true, code, you: youPayload(p) });
     broadcast(room);
+  });
+
+  // Public tables: join an open lobby at this stake, or open a new one.
+  socket.on('quick_join', (d, cb) => {
+    cb = ack(cb);
+    const name = cleanName(d && d.name);
+    if (!name) return cb({ ok: false, error: 'Enter a name first.' });
+    const stake = Number(d && d.stake);
+    if (!STAKES.includes(stake)) return cb({ ok: false, error: 'Choose a stake first.' });
+
+    let room = [...rooms.values()].find(
+      (r) =>
+        r.isPublic &&
+        r.stake === stake &&
+        r.state === 'lobby' &&
+        r.players.size < MAX_PLAYERS &&
+        [...r.players.values()].some((p) => p.connected)
+    );
+    const fresh = !room;
+    if (!room) room = createRoom(stake, true);
+    const p = newPlayer(room, name);
+    if (fresh) room.hostId = p.id;
+    attach(socket, room, p);
+    ensureHost(room);
+    cb({ ok: true, code: room.code, you: youPayload(p) });
+    broadcast(room);
+  });
+
+  // How many people are waiting at each stake (shown on the stake screen).
+  socket.on('table_counts', (_d, cb) => {
+    const counts = {};
+    STAKES.forEach((st) => (counts[st] = 0));
+    rooms.forEach((r) => {
+      if (r.isPublic && r.state === 'lobby') {
+        counts[r.stake] += [...r.players.values()].filter((p) => p.connected).length;
+      }
+    });
+    ack(cb)({ ok: true, counts });
   });
 
   socket.on('join_room', (d, cb) => {
