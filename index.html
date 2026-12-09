@@ -57,6 +57,19 @@
   .mini-hd div { text-align:center; font-weight:900; font-size:13px; border-radius:4px; padding:2px 0; color:#fff; }
   .card-box .bingo-grid { width:auto; gap:3px; padding:4px; box-sizing:border-box; border-width:1px; }
   .card-box .cell { width:auto; height:auto; aspect-ratio:1; font-size:15px; }
+  .count-row { display:flex; align-items:center; justify-content:center; gap:10px; margin-bottom:8px; font-size:13px; font-weight:bold; }
+  #count-btns { display:flex; gap:6px; }
+  .count-btn { width:38px; height:34px; border-radius:8px; border:1px solid var(--accent); background:rgba(0,0,0,.5); color:#fff; font-weight:800; font-size:15px; cursor:pointer; }
+  .count-btn.on { background:var(--accent); color:#000; }
+  #chosen-list { display:flex; flex-wrap:wrap; gap:14px; justify-content:center; margin:12px 0 6px; }
+  .mini-card { position:relative; width:96px; background:rgba(0,0,0,.55); border:1px solid var(--gold); border-radius:8px; padding:4px; box-sizing:border-box; }
+  .mini-card .mc-title { font-size:10px; color:var(--gold); text-align:center; font-weight:800; margin-bottom:3px; }
+  .mini-card .mc-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:1px; }
+  .mini-card .mc-grid div { font-size:9px; background:#fff; color:#000; text-align:center; border-radius:2px; padding:2px 0; font-weight:700; line-height:1.2; }
+  .mini-card .mc-grid div.free { background:var(--accent); }
+  .mc-x { position:absolute; top:-9px; right:-9px; width:22px; height:22px; border-radius:50%; background:var(--danger); color:#fff; border:2px solid #fff; font-size:12px; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }
+  .btn-row { display:flex; gap:8px; margin-top:8px; }
+  .btn-row .main-btn { margin:0; padding:12px; font-size:15px; flex:1; }
   #pick-info { text-align:center; font-size:13px; color:var(--gold); margin-bottom:6px; min-height:16px; }
   .bingo-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; width:280px; background:rgba(0,0,0,.6); padding:8px; border-radius:8px; border:2px solid var(--gold); margin:0 auto; box-sizing:content-box; }
   .bingo-header { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; width:280px; margin:0 auto 5px auto; transform-origin:bottom center; }
@@ -123,19 +136,13 @@
   </div>
   <div id="p-ongoing-status">Game in Progress - Called: <span id="p-called-count" style="color:white; font-size:16px;">0</span>/75<br><span style="font-size:10px; color:white; font-weight:normal;">Please wait for next round</span></div>
   <div id="pick-info"></div>
+  <div class="count-row" id="count-row"><span>How many cards?</span><div id="count-btns"></div></div>
   <div style="display:grid; grid-template-columns:repeat(10,1fr); gap:4px; max-height:40vh; overflow-y:auto; margin-bottom:10px;" id="grid-100"></div>
-  <div style="display:flex; flex-direction:row; justify-content:center; align-items:center; gap:15px; margin-top:10px;">
-    <div style="width:200px; position:relative;">
-      <div id="picker-bingo-header" class="bingo-header" style="transform:scale(0.68); transform-origin:bottom left; margin-bottom:-10px; display:none;">
-        <div class="header-letter b-col">B</div><div class="header-letter i-col">I</div><div class="header-letter n-col">N</div><div class="header-letter g-col">G</div><div class="header-letter o-col">O</div>
-      </div>
-      <div id="card-preview" class="bingo-grid" style="transform:scale(0.68); transform-origin:top left;"></div>
-    </div>
-    <div style="display:flex; flex-direction:column; gap:10px; width:120px;">
-      <button class="main-btn" onclick="lockChoice()" id="lock-btn" style="margin:0; padding:12px;">START</button>
-      <button class="main-btn" style="background:var(--gold); display:none; margin:0; padding:12px;" id="lobby-btn" onclick="goToGame()">OPEN GAME</button>
-      <button class="main-btn" style="background:#555; margin:0; padding:12px;" onclick="leavePickerRoom()">BACK</button>
-    </div>
+  <div id="chosen-list"></div>
+  <div class="btn-row">
+    <button class="main-btn" onclick="lockChoice()" id="lock-btn">START</button>
+    <button class="main-btn" style="background:var(--gold); display:none;" id="lobby-btn" onclick="goToGame()">OPEN GAME</button>
+    <button class="main-btn" style="background:#555; color:#fff;" onclick="leavePickerRoom()">BACK</button>
   </div>
 </div>
 
@@ -270,29 +277,46 @@ function leavePickerRoom() {
   switchScreen('screen-stake');
 }
 
+let wantCount = 1;   // how many cards the player says they want this round
+
 socket.on('roomJoined', d => {
   currentStakeRoom = d.room.id; maxCards = d.maxCards || 4;
   called.clear(); marks.clear(); d.called.forEach(n => called.add(n));
   isPlaying = d.room.phase === 'PLAYING';
   Object.assign(cards, d.cards || {});
   myCardIds = (d.cardIds || []).slice(); chosen = [];
-  locked = myCardIds.length > 0; selId = locked ? myCardIds[0] : null;
+  locked = myCardIds.length > 0;
+  if (locked) wantCount = myCardIds.length;
+  if (wantCount > maxCards) wantCount = maxCards;
   buildBoard(); updateCalledUI();
   $('g-no').textContent = d.room.game;
 
   if (locked && isPlaying) { goToGame(); return; }          // came back to a running game
   renderGrid(d.taken);
-  $('picker-bingo-header').style.display = 'none'; $('card-preview').innerHTML = '';
-  if (locked) {
-    $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true;
-    renderCardUI('card-preview', selId); $('picker-bingo-header').style.display = 'grid';
-  } else { $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; }
-  highlightSelection();
+  if (locked) { $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true; }
+  else { $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; }
+  buildCountButtons(); renderChosen(); highlightSelection();
   updateLobbyBtn();
   switchScreen('screen-picker');
 });
 
-// ---------- picker (choose up to maxCards cards) ----------
+// ---------- picker: choose how many cards, then pick them ----------
+function buildCountButtons() {
+  const box = $('count-btns'); box.innerHTML = '';
+  for (let n = 1; n <= maxCards; n++) {
+    const b = document.createElement('button');
+    b.className = 'count-btn' + (n === wantCount ? ' on' : ''); b.textContent = n;
+    b.onclick = () => setWantCount(n);
+    box.appendChild(b);
+  }
+  $('count-row').style.display = locked ? 'none' : 'flex';
+}
+function setWantCount(n) {
+  if (locked) return;
+  wantCount = n;
+  if (chosen.length > n) chosen = chosen.slice(0, n);   // keep the first picks, drop the extras
+  buildCountButtons(); renderChosen(); highlightSelection();
+}
 function renderGrid(taken) {
   const g = $('grid-100'); g.innerHTML = '';
   for (let i = 1; i <= 100; i++) {
@@ -304,13 +328,14 @@ function renderGrid(taken) {
       const k = chosen.indexOf(i);
       if (k >= 0) chosen.splice(k, 1);
       else {
-        if (chosen.length >= maxCards) return showAlert(`You can pick up to ${maxCards} cards.`);
+        if (chosen.length >= wantCount) {
+          if (wantCount === 1) chosen = [];            // single-card mode: tapping another card swaps it
+          else return showAlert(`You chose ${wantCount} cards. Raise the number above to pick more.`);
+        }
         chosen.push(i);
       }
-      selId = chosen.length ? chosen[chosen.length - 1] : null;
-      highlightSelection();
-      if (selId) socket.emit('previewCard', selId);
-      else { $('card-preview').innerHTML = ''; $('picker-bingo-header').style.display = 'none'; }
+      if (!cards[i]) socket.emit('previewCard', i);    // fetch the numbers of a card we haven't seen yet
+      highlightSelection(); renderChosen();
     };
     g.appendChild(d);
   }
@@ -319,14 +344,36 @@ function renderGrid(taken) {
 function highlightSelection() {
   const mine = locked ? myCardIds : chosen;
   document.querySelectorAll('.num-pick').forEach(e => e.classList.toggle('selected', mine.includes(Number(e.id.slice(7)))));
-  $('pick-info').textContent = mine.length
-    ? `${locked ? 'Your cards' : 'Selected'}: ${mine.join(', ')} (${mine.length}/${maxCards})`
-    : `Tap up to ${maxCards} cards, then press START`;
+  const left = wantCount - chosen.length;
+  $('pick-info').textContent = locked ? `Your cards: ${myCardIds.join(', ')}`
+    : left > 0 ? `Pick ${left} more card${left > 1 ? 's' : ''} (${chosen.length}/${wantCount})`
+    : 'All set! Press START.';
 }
-socket.on('cardPreview', ({ id, card }) => {
-  cards[id] = card;
-  if (id === selId) { renderCardUI('card-preview', id); $('picker-bingo-header').style.display = 'grid'; }
-});
+// every chosen card shown small, each with an x to cancel it
+function renderChosen() {
+  const box = $('chosen-list'); box.innerHTML = '';
+  (locked ? myCardIds : chosen).forEach(id => {
+    const mc = document.createElement('div'); mc.className = 'mini-card';
+    const t = document.createElement('div'); t.className = 'mc-title'; t.textContent = 'Card ' + id; mc.appendChild(t);
+    const g = document.createElement('div'); g.className = 'mc-grid';
+    const card = cards[id];
+    if (card) {
+      for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+        const v = (r === 2 && c === 2) ? 'FREE' : card[c][r];
+        const cell = document.createElement('div'); cell.textContent = v === 'FREE' ? '★' : v; if (v === 'FREE') cell.className = 'free';
+        g.appendChild(cell);
+      }
+    } else { g.style.display = 'block'; g.style.textAlign = 'center'; g.style.color = '#888'; g.textContent = '...'; }
+    mc.appendChild(g);
+    if (!locked) {
+      const x = document.createElement('button'); x.className = 'mc-x'; x.textContent = '✕'; x.title = 'Cancel this card';
+      x.onclick = () => { chosen = chosen.filter(n => n !== id); highlightSelection(); renderChosen(); };
+      mc.appendChild(x);
+    }
+    box.appendChild(mc);
+  });
+}
+socket.on('cardPreview', ({ id, card }) => { cards[id] = card; renderChosen(); });
 socket.on('taken', arr => {
   document.querySelectorAll('.num-pick').forEach(e => {
     const id = Number(e.id.slice(7));
@@ -334,19 +381,20 @@ socket.on('taken', arr => {
   });
   const before = chosen.length;
   chosen = chosen.filter(id => !arr.includes(id));
-  if (chosen.length !== before) { showAlert('A card you picked was just taken.'); selId = chosen[chosen.length - 1] || null; }
+  if (chosen.length !== before) { showAlert('A card you picked was just taken.'); renderChosen(); }
   highlightSelection();
 });
 function lockChoice() {
-  if (!chosen.length || isPlaying) return;
+  if (isPlaying || locked) return;
+  const left = wantCount - chosen.length;
+  if (left > 0) return showAlert(`Pick ${left} more card${left > 1 ? 's' : ''} first (you chose ${wantCount}).`);
   socket.emit('pickCards', chosen);
 }
 socket.on('cardsLocked', ({ cardIds, cards: map }) => {
   Object.assign(cards, map);
-  myCardIds = cardIds.slice(); chosen = []; locked = true; selId = myCardIds[0];
+  myCardIds = cardIds.slice(); chosen = []; locked = true; wantCount = myCardIds.length;
   $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true;
-  highlightSelection(); updateLobbyBtn();
-  renderCardUI('card-preview', selId); $('picker-bingo-header').style.display = 'grid';
+  buildCountButtons(); renderChosen(); highlightSelection(); updateLobbyBtn();
 });
 function updateLobbyBtn() {
   const b = $('lobby-btn');
@@ -386,9 +434,9 @@ socket.on('newRound', () => {
   locked = false; isPlaying = false; called.clear(); marks.clear(); selId = null; chosen = []; myCardIds = [];
   $('lock-btn').style.display = 'block'; $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; $('lock-btn').style.background = 'var(--accent)';
   $('lobby-btn').style.display = 'none';
-  $('picker-bingo-header').style.display = 'none'; $('card-preview').innerHTML = '';
   $('cards-list').innerHTML = '';
   updateCalledUI(); closeModal('winner-modal');
+  buildCountButtons(); renderChosen();
   renderGrid([]);
   switchScreen('screen-picker');
 });
@@ -415,24 +463,24 @@ function missingCount(card, nums) {
   return best;
 }
 
-// single card, used by the picker preview
-function renderCardUI(target, id) {
-  const container = $(target); container.innerHTML = '';
-  const d = cards[id]; if (!d) return;
-  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
-    const v = (r === 2 && c === 2) ? 'FREE' : d[c][r];
-    const div = document.createElement('div');
-    div.className = 'cell'; div.textContent = v === 'FREE' ? '★' : v;
-    container.appendChild(div);
-  }
+// how many numbers on the card have been called (the free square doesn't count)
+function hitCount(card, nums) {
+  let n = 0;
+  for (const col of card) for (const v of col) if (v !== 'FREE' && nums.has(v)) n++;
+  return n;
 }
 
 // all of my cards on the calling page, closest-to-bingo first
 function renderMyCards() {
   const wrap = $('cards-list'); wrap.innerHTML = '';
   wrap.className = myCardIds.length > 1 ? 'multi' : '';
-  const order = myCardIds.map((id, i) => ({ id, i, miss: cards[id] ? missingCount(cards[id], called) : 5 }))
-    .sort((a, b) => a.miss - b.miss || a.i - b.i);
+  const order = myCardIds.map((id, i) => ({
+      id, i,
+      miss: cards[id] ? missingCount(cards[id], called) : 5,
+      hits: cards[id] ? hitCount(cards[id], called) : 0
+    }))
+    // closest to bingo first; if tied, the card with more called numbers goes first
+    .sort((a, b) => a.miss - b.miss || b.hits - a.hits || a.i - b.i);
   order.forEach(({ id, miss }) => {
     const card = cards[id]; if (!card) return;
     const box = document.createElement('div'); box.className = 'card-box' + (miss === 0 ? ' ready' : '');
