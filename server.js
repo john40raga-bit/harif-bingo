@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
@@ -16,6 +17,10 @@ const io = new Server(server, { pingInterval: 20000, pingTimeout: 20000 });
 
 // Render pings this to know the service is up
 app.get('/healthz', (_req, res) => res.send('ok'));
+
+// Serve the game page from public/index.html, or from index.html next to this file
+const PAGE = [path.join(__dirname, 'public', 'index.html'), path.join(__dirname, 'index.html')].find((f) => fs.existsSync(f));
+app.get('/', (_req, res) => (PAGE ? res.sendFile(PAGE) : res.status(500).send('index.html not found')));
 
 app.use(express.static(path.join(__dirname, 'public')));
 
