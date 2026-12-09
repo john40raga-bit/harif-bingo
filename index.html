@@ -1,322 +1,472 @@
-'use strict';
-
-const path = require('path');
-const http = require('http');
-const crypto = require('crypto');
-const express = require('express');
-const { Server } = require('socket.io');
-
-const PORT = process.env.PORT || 3000;
-const MAX_PLAYERS = Number(process.env.MAX_PLAYERS) || 200; // per room
-const IDLE_MS = 10 * 60 * 1000; // empty rooms are deleted after this long
-
-const app = express();
-const server = http.createServer(app);
-const io = new Server(server, { pingInterval: 20000, pingTimeout: 20000 });
-
-app.use(express.static(path.join(__dirname, 'public')));
-
-/* ---------- helpers ---------- */
-
-const rooms = new Map();
-const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-
-// Every row, column and both diagonals of a 5x5 card (indexes 0-24, row-major)
-const LINES = [];
-for (let i = 0; i < 5; i++) {
-  LINES.push([0, 1, 2, 3, 4].map((c) => i * 5 + c));
-  LINES.push([0, 1, 2, 3, 4].map((r) => r * 5 + i));
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bingo Night</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --hall: #1c1745;
+  --hall-2: #2b2370;
+  --paper: #fbf9ff;
+  --ink: #1c1745;
+  --mute: #a9a5d6;
+  --dab: #e6258f;
+  --b: #2f6bff; --i: #ee3d48; --n: #f3efe6; --g: #1fa971; --o: #ffb400;
+  --display: "Bowlby One", "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif;
+  --body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-LINES.push([0, 6, 12, 18, 24], [4, 8, 12, 16, 20]);
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--hall); color: #fff; font-family: var(--body); font-size: 16px; line-height: 1.4; }
+.hidden { display: none !important; }
+button, input, select { font: inherit; }
+:focus-visible { outline: 3px solid var(--o); outline-offset: 2px; }
 
-function makeCode() {
-  let code;
-  do {
-    code = Array.from({ length: 4 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join('');
-  } while (rooms.has(code));
-  return code;
+/* balls */
+.ball { --sz: 60px; width: var(--sz); height: var(--sz); border-radius: 50%; background: var(--c); display: grid; place-items: center; flex: none; box-shadow: inset 0 -4px 0 rgba(0,0,0,.18); }
+.disc { width: 64%; height: 64%; border-radius: 50%; background: #fff; color: var(--ink); display: grid; place-content: center; text-align: center; line-height: 1; }
+.disc small { font-weight: 800; font-size: calc(var(--sz) * .16); }
+.disc b { font-family: var(--display); font-weight: 400; font-size: calc(var(--sz) * .3); }
+.ball.drop { animation: drop .7s cubic-bezier(.3,1.5,.5,1); }
+@keyframes drop { from { transform: translateY(-120px) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* home */
+#home { max-width: 420px; margin: 0 auto; padding: 48px 20px; }
+.title { display: flex; gap: 8px; justify-content: center; margin-bottom: 14px; }
+.lede { text-align: center; color: var(--mute); margin: 0 0 32px; }
+label { display: block; font-weight: 600; margin: 0 0 6px; }
+input[type=text] { width: 100%; padding: 13px 14px; border-radius: 12px; border: 0; background: var(--paper); color: var(--ink); font-size: 18px; font-weight: 600; }
+.field { margin-bottom: 18px; }
+.btn { border: 0; cursor: pointer; border-radius: 12px; padding: 13px 20px; font-weight: 800; font-size: 17px; background: var(--o); color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.alt { background: transparent; color: #fff; box-shadow: inset 0 0 0 2px var(--mute); }
+.btn.block { width: 100%; }
+.or { text-align: center; color: var(--mute); margin: 24px 0; }
+.joinrow { display: flex; gap: 10px; }
+.joinrow input { text-transform: uppercase; letter-spacing: .25em; text-align: center; flex: 1; min-width: 0; }
+#boot { text-align: center; padding: 80px 20px; color: var(--mute); }
+
+/* game layout */
+.game { max-width: 1080px; margin: 0 auto; padding: 12px 14px 48px; display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .game { grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 28px; align-items: start; } }
+.bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.code { background: var(--paper); color: var(--ink); border: 0; border-radius: 12px; padding: 8px 14px; cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+.code span { font-family: var(--display); font-size: 26px; letter-spacing: .12em; }
+.code small { font-weight: 600; color: #6d6a8f; }
+.link { background: none; border: 0; color: var(--mute); cursor: pointer; text-decoration: underline; padding: 6px; }
+.status { margin: 0 0 12px; color: var(--mute); min-height: 1.4em; }
+
+.caller { display: flex; align-items: center; gap: 16px; min-height: 124px; margin-bottom: 14px; }
+.recent { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.empty-ball { width: 112px; height: 112px; border-radius: 50%; border: 3px dashed var(--mute); display: grid; place-items: center; color: var(--mute); text-align: center; font-size: 14px; padding: 14px; flex: none; }
+
+/* card */
+.card { background: var(--paper); color: var(--ink); border-radius: 18px; padding: 12px; }
+.letters, .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.letters { margin-bottom: 6px; }
+.letters div { text-align: center; font-family: var(--display); font-size: clamp(22px, 7vw, 34px); color: var(--c); line-height: 1.3; }
+.cell { position: relative; aspect-ratio: 1; border: 2px solid #e1ddf5; border-radius: 10px; background: #fff; color: var(--ink); font-weight: 800; font-size: clamp(18px, 5.6vw, 30px); cursor: pointer; padding: 0; display: grid; place-items: center; }
+.cell span { position: relative; z-index: 1; }
+.cell::after { content: ""; position: absolute; inset: 7%; border-radius: 50%; background: var(--dab); mix-blend-mode: multiply; opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); transition: opacity .12s, transform .18s cubic-bezier(.3,1.6,.5,1); pointer-events: none; }
+.cell.marked::after { opacity: .8; transform: translate(var(--dx), var(--dy)) scale(var(--s)); }
+.cell.free { font-size: 13px; color: #6d6a8f; cursor: default; }
+.cell.win { border-color: var(--o); box-shadow: 0 0 0 3px var(--o); }
+.bingo { margin-top: 14px; width: 100%; font-family: var(--display); font-weight: 400; font-size: 30px; letter-spacing: .06em; padding: 14px; background: var(--dab); color: #fff; }
+
+/* side */
+.side { display: grid; gap: 22px; }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.controls select { padding: 12px; border-radius: 12px; border: 0; background: var(--hall-2); color: #fff; font-weight: 600; }
+h2 { font-size: 17px; margin: 0 0 10px; }
+.board { display: grid; grid-template-columns: 1.7rem repeat(15, 1fr); gap: 3px; background: var(--hall-2); padding: 10px; border-radius: 14px; }
+.board i { font-style: normal; font-family: var(--display); font-size: 14px; display: grid; place-items: center; color: var(--c); }
+.board em { font-style: normal; font-size: 11px; font-weight: 600; text-align: center; padding: 3px 0; border-radius: 4px; color: #6f69b3; }
+.board em.on { background: var(--c); color: #111; }
+.board em.last { outline: 2px solid #fff; }
+.players { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; }
+.players span { background: var(--hall-2); padding: 5px 11px; border-radius: 99px; font-weight: 600; font-size: 14px; }
+.players span.off { opacity: .45; }
+.players span.host::before { content: "\2605  "; color: var(--o); }
+
+/* winner */
+#winner { position: fixed; inset: 0; background: rgba(12,9,40,.86); display: grid; place-items: center; padding: 18px; z-index: 5; overflow: auto; }
+.panel { background: var(--paper); color: var(--ink); border-radius: 22px; padding: 22px; width: min(92vw, 380px); text-align: center; }
+.panel h1 { font-family: var(--display); font-weight: 400; font-size: 52px; margin: 0; color: var(--dab); line-height: 1.1; }
+.panel p { font-size: 19px; font-weight: 600; margin: 4px 0 16px; }
+.panel .grid { gap: 4px; margin-bottom: 16px; }
+.panel .cell { cursor: default; font-size: 16px; border-radius: 8px; }
+.panel .row { display: flex; gap: 10px; justify-content: center; }
+
+#toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 30px); background: #fff; color: var(--ink); padding: 11px 18px; border-radius: 12px; font-weight: 600; opacity: 0; transition: .2s; pointer-events: none; z-index: 9; max-width: 90vw; text-align: center; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ball.drop { animation: none; }
+  .cell::after, #toast { transition: none; }
 }
+</style>
+</head>
+<body>
 
-function shuffle(arr) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(i + 1);
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+<p id="boot">Connecting…</p>
+
+<main id="home" class="hidden">
+  <div class="title" aria-label="Bingo">
+    <div class="ball" style="--c:var(--b)"><div class="disc"><b>B</b></div></div>
+    <div class="ball" style="--c:var(--i)"><div class="disc"><b>I</b></div></div>
+    <div class="ball" style="--c:var(--n)"><div class="disc"><b>N</b></div></div>
+    <div class="ball" style="--c:var(--g)"><div class="disc"><b>G</b></div></div>
+    <div class="ball" style="--c:var(--o)"><div class="disc"><b>O</b></div></div>
+  </div>
+  <p class="lede">Play with as many friends as you like. Everyone gets their own card.</p>
+  <div class="field">
+    <label for="name">Your name</label>
+    <input id="name" type="text" maxlength="20" autocomplete="nickname">
+  </div>
+  <button id="create" class="btn block">Create a game</button>
+  <p class="or">or join a friend's game</p>
+  <div class="joinrow">
+    <input id="joincode" type="text" maxlength="4" placeholder="CODE" aria-label="Game code" autocapitalize="characters" autocomplete="off">
+    <button id="join" class="btn alt">Join game</button>
+  </div>
+</main>
+
+<main id="game" class="game hidden">
+  <div class="bar">
+    <button id="code" class="code" title="Copy invite link"><span id="codetxt"></span><small>Copy invite link</small></button>
+    <button id="leave" class="link">Leave game</button>
+  </div>
+
+  <section class="main">
+    <p id="status" class="status"></p>
+    <div id="caller" class="caller"></div>
+    <div class="card">
+      <div class="letters">
+        <div style="--c:var(--b)">B</div><div style="--c:var(--i)">I</div><div style="--c:#8a8470">N</div><div style="--c:var(--g)">G</div><div style="--c:#e09a00">O</div>
+      </div>
+      <div id="grid" class="grid"></div>
+    </div>
+    <button id="bingo" class="btn bingo" disabled>BINGO!</button>
+    <label style="margin-top:12px;font-weight:400;display:flex;gap:8px;align-items:center">
+      <input id="autodab" type="checkbox"> Dab called numbers for me
+    </label>
+  </section>
+
+  <section class="side">
+    <div class="controls">
+      <button id="start" class="btn hidden">Start game</button>
+      <button id="draw" class="btn hidden">Call next number</button>
+      <select id="auto" class="hidden" aria-label="Automatic calling">
+        <option value="0">Manual calling</option>
+        <option value="5">Auto: every 5s</option>
+        <option value="10">Auto: every 10s</option>
+        <option value="20">Auto: every 20s</option>
+      </select>
+      <button id="newgame" class="btn hidden">New game</button>
+    </div>
+    <div>
+      <h2>Called numbers</h2>
+      <div id="board" class="board"></div>
+    </div>
+    <div>
+      <h2 id="playerhead">Players</h2>
+      <div id="players" class="players"></div>
+    </div>
+  </section>
+</main>
+
+<div id="winner" class="hidden" role="dialog" aria-modal="true" aria-labelledby="wtitle">
+  <div class="panel">
+    <h1 id="wtitle">BINGO!</h1>
+    <p id="wname"></p>
+    <div id="wgrid" class="grid"></div>
+    <div class="row">
+      <button id="wnew" class="btn hidden">Play again</button>
+      <button id="wclose" class="btn alt" style="color:var(--ink);box-shadow:inset 0 0 0 2px #cfcaf0">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+(() => {
+  const L = 'BINGO';
+  const $ = (s) => document.querySelector(s);
+  const socket = io();
+
+  let me = null;      // { code, playerId }
+  let you = null;     // { card, marks:Set, joinIndex }
+  let st = null;      // latest room state from the server
+  let dismissed = false;
+  let autoDab = localStorage.getItem('bingo-autodab') === '1';
+
+  try { me = JSON.parse(sessionStorage.getItem('bingo-session') || 'null'); } catch (e) { me = null; }
+  const saveSession = () => {
+    if (me) sessionStorage.setItem('bingo-session', JSON.stringify(me));
+    else sessionStorage.removeItem('bingo-session');
+  };
+
+  /* ---------- small helpers ---------- */
+  let toastTimer;
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
   }
-  return arr;
-}
-
-// B 1-15, I 16-30, N 31-45, G 46-60, O 61-75. Center square (index 12) is free = 0.
-function makeCard() {
-  const cols = [0, 1, 2, 3, 4].map((c) =>
-    shuffle(Array.from({ length: 15 }, (_, i) => c * 15 + i + 1)).slice(0, 5)
-  );
-  const card = [];
-  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) card.push(cols[c][r]);
-  card[12] = 0;
-  return card;
-}
-
-const cleanName = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 20);
-const cleanCode = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
-
-// Numbers that count for a player: only those called after they joined.
-const validSet = (room, p) => new Set(room.drawn.slice(p.joinIndex));
-
-function findLine(card, called) {
-  return LINES.find((line) => line.every((i) => card[i] === 0 || called.has(card[i]))) || null;
-}
-
-function newPlayer(room, name) {
-  const p = {
-    id: crypto.randomUUID(),
-    name,
-    socketId: null,
-    connected: false,
-    card: makeCard(),
-    marks: new Set(),
-    joinIndex: room.drawn.length,
-  };
-  room.players.set(p.id, p);
-  return p;
-}
-
-const youPayload = (p) => ({
-  playerId: p.id,
-  card: p.card,
-  marks: [...p.marks],
-  joinIndex: p.joinIndex,
-});
-
-function publicState(room) {
-  return {
-    code: room.code,
-    hostId: room.hostId,
-    state: room.state, // 'lobby' | 'playing' | 'ended'
-    drawn: room.drawn,
-    winner: room.winner,
-    autoSeconds: room.autoSeconds,
-    players: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, connected: p.connected })),
-  };
-}
-
-function broadcast(room) {
-  room.lastActive = Date.now();
-  io.to(room.code).emit('state', publicState(room));
-}
-
-function attach(socket, room, p) {
-  p.socketId = socket.id;
-  p.connected = true;
-  socket.data.code = room.code;
-  socket.data.playerId = p.id;
-  socket.join(room.code);
-}
-
-function ensureHost(room) {
-  const host = room.players.get(room.hostId);
-  if (host && host.connected) return;
-  const next = [...room.players.values()].find((p) => p.connected);
-  if (next) room.hostId = next.id;
-}
-
-function stopAuto(room) {
-  if (room.autoTimer) clearInterval(room.autoTimer);
-  room.autoTimer = null;
-  room.autoSeconds = 0;
-}
-
-function drawNext(room) {
-  if (room.state !== 'playing') return;
-  if (!room.pool.length) {
-    room.state = 'ended';
-    stopAuto(room);
-    return broadcast(room);
+  function show(which) {
+    $('#boot').classList.add('hidden');
+    $('#home').classList.toggle('hidden', which !== 'home');
+    $('#game').classList.toggle('hidden', which !== 'game');
   }
-  room.drawn.push(room.pool.pop());
-  broadcast(room);
-}
-
-function deleteRoom(room) {
-  stopAuto(room);
-  rooms.delete(room.code);
-}
-
-/* ---------- sockets ---------- */
-
-io.on('connection', (socket) => {
-  const ctx = () => {
-    const room = rooms.get(socket.data.code);
-    const p = room && room.players.get(socket.data.playerId);
-    return { room, p };
+  const letterOf = (n) => L[Math.floor((n - 1) / 15)];
+  const ballEl = (n, size, drop) => {
+    const el = document.createElement('div');
+    const l = letterOf(n);
+    el.className = 'ball' + (drop ? ' drop' : '');
+    el.style.setProperty('--c', `var(--${l.toLowerCase()})`);
+    el.style.setProperty('--sz', size + 'px');
+    el.innerHTML = `<div class="disc"><small>${l}</small><b>${n}</b></div>`;
+    return el;
   };
-  const hostCtx = () => {
-    const { room, p } = ctx();
-    return room && p && room.hostId === p.id ? { room, p } : {};
+  const calledSet = () => new Set(st.drawn.slice(you.joinIndex));
+  const jitter = (el, i) => {
+    el.style.setProperty('--dx', (((i * 53) % 9) - 4) * 0.6 + 'px');
+    el.style.setProperty('--dy', (((i * 29) % 9) - 4) * 0.6 + 'px');
+    el.style.setProperty('--s', (0.9 + ((i * 13) % 5) * 0.04).toFixed(2));
   };
-  const ack = (cb) => (typeof cb === 'function' ? cb : () => {});
 
-  socket.on('create_room', (d, cb) => {
-    cb = ack(cb);
-    const name = cleanName(d && d.name);
-    if (!name) return cb({ ok: false, error: 'Enter a name first.' });
+  /* ---------- home ---------- */
+  $('#name').value = localStorage.getItem('bingo-name') || '';
+  const params = new URLSearchParams(location.search);
+  if (params.get('room')) $('#joincode').value = params.get('room').toUpperCase().slice(0, 4);
 
-    const code = makeCode();
-    const room = {
-      code,
-      hostId: null,
-      state: 'lobby',
-      players: new Map(),
-      drawn: [],
-      pool: [],
-      winner: null,
-      autoSeconds: 0,
-      autoTimer: null,
-      lastActive: Date.now(),
-    };
-    rooms.set(code, room);
-    const p = newPlayer(room, name);
-    room.hostId = p.id;
-    attach(socket, room, p);
-    cb({ ok: true, code, you: youPayload(p) });
-    broadcast(room);
+  function enter(res) {
+    if (!res.ok) { toast(res.error || 'Something went wrong.'); return false; }
+    me = { code: res.code, playerId: res.you.playerId };
+    saveSession();
+    setYou(res.you);
+    show('game');
+    history.replaceState(null, '', location.pathname);
+    return true;
+  }
+  const getName = () => {
+    const name = $('#name').value.trim();
+    if (!name) { toast('Enter your name first.'); $('#name').focus(); return null; }
+    localStorage.setItem('bingo-name', name);
+    return name;
+  };
+  $('#create').onclick = () => {
+    const name = getName();
+    if (name) socket.emit('create_room', { name }, enter);
+  };
+  const join = () => {
+    const name = getName();
+    if (!name) return;
+    const code = $('#joincode').value.trim();
+    if (code.length < 4) return toast('Game codes have 4 characters.');
+    socket.emit('join_room', { name, code }, enter);
+  };
+  $('#join').onclick = join;
+  $('#joincode').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+
+  /* ---------- connection ---------- */
+  socket.on('connect', () => {
+    if (me) {
+      socket.emit('rejoin', me, (res) => {
+        if (res.ok) enter(res);
+        else { me = null; you = null; st = null; saveSession(); show('home'); toast(res.error); }
+      });
+    } else show('home');
   });
-
-  socket.on('join_room', (d, cb) => {
-    cb = ack(cb);
-    const name = cleanName(d && d.name);
-    if (!name) return cb({ ok: false, error: 'Enter a name first.' });
-    const room = rooms.get(cleanCode(d && d.code));
-    if (!room) return cb({ ok: false, error: 'No game found with that code.' });
-    if (room.players.size >= MAX_PLAYERS) return cb({ ok: false, error: 'That game is full.' });
-
-    const p = newPlayer(room, name);
-    attach(socket, room, p);
-    ensureHost(room);
-    cb({ ok: true, code: room.code, you: youPayload(p) });
-    broadcast(room);
+  socket.on('state', (s) => {
+    st = s;
+    if (s.state !== 'ended') dismissed = false;
+    render();
+    dabForMe();
   });
+  socket.on('you', setYou);
 
-  // Lets a player come back after a dropped connection or a page refresh.
-  socket.on('rejoin', (d, cb) => {
-    cb = ack(cb);
-    const room = rooms.get(cleanCode(d && d.code));
-    const p = room && room.players.get(d && d.playerId);
-    if (!p) return cb({ ok: false, error: 'That game has ended.' });
-    attach(socket, room, p);
-    ensureHost(room);
-    cb({ ok: true, code: room.code, you: youPayload(p) });
-    broadcast(room);
-  });
+  /* ---------- card ---------- */
+  function setYou(y) {
+    you = { card: y.card, marks: new Set(y.marks), joinIndex: y.joinIndex };
+    buildCard();
+    render();
+  }
+  function buildCard() {
+    const grid = $('#grid');
+    grid.replaceChildren();
+    you.card.forEach((n, i) => {
+      const b = document.createElement('button');
+      b.className = 'cell' + (n === 0 ? ' free marked' : '');
+      b.innerHTML = `<span>${n === 0 ? 'FREE' : n}</span>`;
+      jitter(b, i);
+      if (n !== 0) b.onclick = () => clickCell(n);
+      grid.appendChild(b);
+    });
+  }
+  function clickCell(n) {
+    if (!st || st.state !== 'playing') return toast('The game has not started yet.');
+    if (!calledSet().has(n)) return toast(`${letterOf(n)}${n} has not been called yet.`);
+    sendMark(n, !you.marks.has(n));
+  }
+  function sendMark(n, on) {
+    socket.emit('mark', { n, on }, (res) => {
+      if (res && res.ok) { you.marks = new Set(res.marks); paintCard(); }
+      else if (res && res.error) toast(res.error);
+    });
+  }
+  function dabForMe() {
+    if (!autoDab || !st || !you || st.state !== 'playing') return;
+    const called = calledSet();
+    you.card.forEach((n) => { if (n && called.has(n) && !you.marks.has(n)) sendMark(n, true); });
+  }
+  function paintCard() {
+    if (!you) return;
+    [...$('#grid').children].forEach((el, i) => {
+      const n = you.card[i];
+      const on = n === 0 || you.marks.has(n);
+      el.classList.toggle('marked', on);
+      el.setAttribute('aria-pressed', String(on));
+      el.setAttribute('aria-label', n === 0 ? 'Free space' : `${letterOf(n)} ${n}`);
+    });
+  }
 
-  socket.on('leave_room', (_d, cb) => {
-    cb = ack(cb);
-    const { room, p } = ctx();
-    if (room && p) {
-      room.players.delete(p.id);
-      socket.leave(room.code);
-      socket.data.code = null;
-      socket.data.playerId = null;
-      if (!room.players.size) deleteRoom(room);
-      else {
-        ensureHost(room);
-        if (room.hostId === p.id) room.hostId = room.players.keys().next().value;
-        broadcast(room);
+  /* ---------- board ---------- */
+  const boardCells = [];
+  (function buildBoard() {
+    const board = $('#board');
+    for (let r = 0; r < 5; r++) {
+      const label = document.createElement('i');
+      label.textContent = L[r];
+      label.style.setProperty('--c', `var(--${L[r].toLowerCase()})`);
+      board.appendChild(label);
+      for (let c = 1; c <= 15; c++) {
+        const n = r * 15 + c;
+        const cell = document.createElement('em');
+        cell.textContent = n;
+        cell.style.setProperty('--c', `var(--${L[r].toLowerCase()})`);
+        boardCells[n] = cell;
+        board.appendChild(cell);
       }
     }
-    cb({ ok: true });
-  });
+  })();
 
-  socket.on('start_game', () => {
-    const { room } = hostCtx();
-    if (!room || room.state !== 'lobby') return;
-    room.state = 'playing';
-    room.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
-    room.drawn = [];
-    room.winner = null;
-    room.players.forEach((p) => {
-      p.joinIndex = 0;
-      p.marks.clear();
-    });
-    broadcast(room);
-  });
+  /* ---------- render ---------- */
+  function render() {
+    if (!st || !you || !me) return;
+    const isHost = st.hostId === me.playerId;
+    $('#codetxt').textContent = st.code;
 
-  socket.on('draw', () => {
-    const { room } = hostCtx();
-    if (room) drawNext(room);
-  });
+    const last = st.drawn[st.drawn.length - 1];
+    $('#status').textContent =
+      st.state === 'lobby' ? (isHost ? 'Share the code, then start when everyone has joined.' : 'Waiting for the host to start the game.')
+      : st.state === 'playing' ? (st.drawn.length ? `${st.drawn.length} of 75 numbers called.` : 'The first number is coming up.')
+      : (st.winner ? `${st.winner.name} called bingo.` : 'All numbers have been called.');
 
-  socket.on('set_auto', (d) => {
-    const { room } = hostCtx();
-    if (!room || room.state !== 'playing') return;
-    const seconds = Math.round(Number(d && d.seconds)) || 0;
-    stopAuto(room);
-    if (seconds >= 3 && seconds <= 60) {
-      room.autoSeconds = seconds;
-      room.autoTimer = setInterval(() => drawNext(room), seconds * 1000);
+    // caller: rebuild only when the last number changes so the drop plays once
+    const box = $('#caller');
+    const key = st.state + ':' + (last || 0);
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.replaceChildren();
+      if (!last) {
+        const e = document.createElement('div');
+        e.className = 'empty-ball';
+        e.textContent = st.state === 'lobby' ? 'Numbers appear here' : 'Get ready';
+        box.appendChild(e);
+      } else {
+        box.appendChild(ballEl(last, 112, true));
+        const rec = document.createElement('div');
+        rec.className = 'recent';
+        st.drawn.slice(-7, -1).reverse().forEach((n) => rec.appendChild(ballEl(n, 40)));
+        box.appendChild(rec);
+      }
     }
-    broadcast(room);
-  });
 
-  socket.on('new_game', () => {
-    const { room } = hostCtx();
-    if (!room) return;
-    stopAuto(room);
-    room.state = 'lobby';
-    room.drawn = [];
-    room.pool = [];
-    room.winner = null;
-    room.players.forEach((p) => {
-      p.card = makeCard();
-      p.marks.clear();
-      p.joinIndex = 0;
-      if (p.connected && p.socketId) io.to(p.socketId).emit('you', youPayload(p));
+    paintCard();
+    $('#bingo').disabled = st.state !== 'playing';
+    $('#autodab').checked = autoDab;
+
+    // board
+    const drawn = new Set(st.drawn);
+    boardCells.forEach((cell, n) => {
+      cell.classList.toggle('on', drawn.has(n));
+      cell.classList.toggle('last', n === last);
     });
-    broadcast(room);
-  });
 
-  // Dab or un-dab a square. The server only accepts numbers that were actually called.
-  socket.on('mark', (d, cb) => {
-    cb = ack(cb);
-    const { room, p } = ctx();
-    if (!room || !p || room.state !== 'playing') return cb({ ok: false });
-    const n = Number(d && d.n);
-    if (!Number.isInteger(n) || n === 0 || !p.card.includes(n)) return cb({ ok: false });
-    if (!validSet(room, p).has(n)) return cb({ ok: false, error: "That number hasn't been called yet." });
-    if (d.on) p.marks.add(n);
-    else p.marks.delete(n);
-    cb({ ok: true, marks: [...p.marks] });
-  });
+    // players
+    $('#playerhead').textContent = `Players (${st.players.length})`;
+    const list = $('#players');
+    list.replaceChildren();
+    st.players.forEach((p) => {
+      const s = document.createElement('span');
+      s.textContent = p.name + (p.id === me.playerId ? ' (you)' : '');
+      if (!p.connected) s.classList.add('off');
+      if (p.id === st.hostId) s.classList.add('host');
+      list.appendChild(s);
+    });
 
-  // The server checks the claim against the numbers actually called, never the client's word.
-  socket.on('claim', (_d, cb) => {
-    cb = ack(cb);
-    const { room, p } = ctx();
-    if (!room || !p || room.state !== 'playing') return cb({ ok: false, error: 'The game is not running.' });
-    const line = findLine(p.card, validSet(room, p));
-    if (!line) return cb({ ok: false, error: "Not a bingo yet. Keep dabbing." });
-    room.state = 'ended';
-    room.winner = { id: p.id, name: p.name, card: p.card, line };
-    stopAuto(room);
-    cb({ ok: true });
-    broadcast(room);
-  });
+    // host controls
+    $('#start').classList.toggle('hidden', !(isHost && st.state === 'lobby'));
+    $('#draw').classList.toggle('hidden', !(isHost && st.state === 'playing'));
+    $('#auto').classList.toggle('hidden', !(isHost && st.state === 'playing'));
+    $('#auto').value = String(st.autoSeconds || 0);
+    $('#newgame').classList.toggle('hidden', !(isHost && st.state === 'ended'));
 
-  socket.on('disconnect', () => {
-    const { room, p } = ctx();
-    if (!room || !p || p.socketId !== socket.id) return; // a newer socket already took over
-    p.connected = false;
-    ensureHost(room);
-    broadcast(room);
-  });
-});
+    // winner overlay
+    const w = st.winner;
+    const showWin = st.state === 'ended' && w && !dismissed;
+    $('#winner').classList.toggle('hidden', !showWin);
+    if (showWin) {
+      $('#wname').textContent = w.id === me.playerId ? 'You won! Nice dabbing.' : `${w.name} won this round.`;
+      const g = $('#wgrid');
+      g.replaceChildren();
+      w.card.forEach((n, i) => {
+        const c = document.createElement('div');
+        c.className = 'cell' + (w.line.includes(i) ? ' win marked' : '') + (n === 0 ? ' free' : '');
+        jitter(c, i);
+        c.innerHTML = `<span>${n === 0 ? '★' : n}</span>`;
+        g.appendChild(c);
+      });
+      $('#wnew').classList.toggle('hidden', !isHost);
+    }
+  }
 
-// Remove rooms nobody has been in for a while.
-setInterval(() => {
-  const now = Date.now();
-  rooms.forEach((room) => {
-    const anyone = [...room.players.values()].some((p) => p.connected);
-    if (!anyone && now - room.lastActive > IDLE_MS) deleteRoom(room);
-  });
-}, 60 * 1000).unref();
-
-server.listen(PORT, () => console.log(`Bingo running on http://localhost:${PORT}`));
+  /* ---------- buttons ---------- */
+  $('#start').onclick = () => socket.emit('start_game');
+  $('#draw').onclick = () => socket.emit('draw');
+  $('#auto').onchange = (e) => socket.emit('set_auto', { seconds: Number(e.target.value) });
+  $('#newgame').onclick = () => socket.emit('new_game');
+  $('#wnew').onclick = () => socket.emit('new_game');
+  $('#wclose').onclick = () => { dismissed = true; $('#winner').classList.add('hidden'); };
+  $('#bingo').onclick = () => socket.emit('claim', null, (res) => { if (!res.ok) toast(res.error); });
+  $('#autodab').onchange = (e) => {
+    autoDab = e.target.checked;
+    localStorage.setItem('bingo-autodab', autoDab ? '1' : '0');
+    dabForMe();
+  };
+  $('#leave').onclick = () => {
+    if (!confirm('Leave this game?')) return;
+    socket.emit('leave_room', null, () => {
+      me = null; you = null; st = null; saveSession();
+      $('#caller').dataset.key = '';
+      show('home');
+    });
+  };
+  $('#code').onclick = async () => {
+    const url = `${location.origin}/?room=${st.code}`;
+    try { await navigator.clipboard.writeText(url); toast('Invite link copied.'); }
+    catch (e) { toast(`Invite link: ${url}`); }
+  };
+})();
+</script>
+</body>
+</html>
