@@ -95,9 +95,11 @@ input[type=text], select.field-select { width: 100%; padding: 13px 14px; border-
 .stat:nth-child(5) b { color: #ff7ab8; }
 
 .board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; margin-bottom: 12px; }
-.board em { font-style: normal; text-align: center; font-weight: 800; font-size: 13px; padding: 5px 0; border-radius: 8px; background: var(--plum); color: #cdbfe6; box-shadow: inset 0 0 0 1px var(--gold-d); }
-.board em.on { background: var(--goldfill); color: #1a1005; box-shadow: none; }
-.board em.last { background: var(--dab); color: #fff; box-shadow: 0 0 0 2px #fff; }
+.bn { border: 0; cursor: default; font-weight: 800; font-size: 13px; padding: 5px 0; border-radius: 8px; background: var(--plum); color: #cdbfe6; box-shadow: inset 0 0 0 1px var(--gold-d); }
+.board.pick .bn { cursor: pointer; }
+.bn.taken { opacity: .3; cursor: not-allowed; text-decoration: line-through; }
+.bn.mine, .bn.on { background: var(--goldfill); color: #1a1005; box-shadow: none; }
+.bn.last { background: var(--dab); color: #fff; box-shadow: 0 0 0 2px #fff; }
 
 .strip { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; min-height: 66px; }
 .caller { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -110,6 +112,7 @@ input[type=text], select.field-select { width: 100%; padding: 13px 14px; border-
 .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 0 8px; }
 .tabs div { background: var(--t); color: #fff; text-align: center; font-family: var(--display); font-weight: 700; font-size: 15px; padding: 4px 0 3px; border-radius: 8px 8px 0 0; }
 .tabs div.dark { color: #1a1005; }
+.cardno { margin: 8px 0 0; text-align: center; color: var(--mute); font-size: 14px; }
 .card { border: 2px solid var(--gold); border-radius: 12px; padding: 8px; background: var(--plum); }
 .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
 .cell { position: relative; aspect-ratio: 1; border: 0; border-radius: 8px; background: #fff; color: var(--ink); font-weight: 800; font-size: clamp(13px, 4vw, 18px); cursor: pointer; padding: 0; display: grid; place-items: center; }
@@ -220,7 +223,7 @@ h2.pl { font-size: 16px; margin: 0 0 8px; }
     <div class="stat"><span>Timer</span><b id="s-timer">—</b></div>
   </div>
 
-  <div id="board" class="board" aria-label="Called numbers"></div>
+  <div id="board" class="board" aria-label="Card numbers"></div>
 
   <div class="strip">
     <div id="caller" class="caller"></div>
@@ -233,6 +236,7 @@ h2.pl { font-size: 16px; margin: 0 0 8px; }
         <div style="--t:var(--b)">B</div><div style="--t:var(--i)">I</div><div class="dark" style="--t:var(--n)">N</div><div style="--t:var(--g)">G</div><div style="--t:var(--o)">O</div>
       </div>
       <div class="card"><div id="grid" class="grid"></div></div>
+      <p id="cardno" class="cardno"></p>
     </div>
     <div class="actions">
       <button id="start" class="act">START</button>
@@ -420,7 +424,7 @@ h2.pl { font-size: 16px; margin: 0 0 8px; }
 
   /* ---------- card ---------- */
   function setYou(y) {
-    you = { card: y.card, marks: new Set(y.marks), joinIndex: y.joinIndex };
+    you = { card: y.card, cardNo: y.cardNo, marks: new Set(y.marks), joinIndex: y.joinIndex };
     buildCard();
     render();
   }
@@ -463,17 +467,25 @@ h2.pl { font-size: 16px; margin: 0 0 8px; }
     });
   }
 
-  /* ---------- number board (1-75) ---------- */
+  /* ---------- number board: card picker (1-100) while waiting, called numbers (1-75) in play ---------- */
   const boardCells = [];
   (function buildBoard() {
     const board = $('#board');
-    for (let n = 1; n <= 75; n++) {
-      const cell = document.createElement('em');
+    for (let n = 1; n <= 100; n++) {
+      const cell = document.createElement('button');
       cell.textContent = n;
+      cell.onclick = () => pickCard(n);
       boardCells[n] = cell;
       board.appendChild(cell);
     }
   })();
+  function pickCard(n) {
+    if (!st || st.state !== 'lobby' || (you && n === you.cardNo)) return;
+    socket.emit('pick_card', { n }, (res) => {
+      if (res.ok) setYou(res.you);
+      else toast(res.error);
+    });
+  }
 
   /* ---------- timer box ---------- */
   function tick() {
@@ -504,8 +516,8 @@ h2.pl { font-size: 16px; margin: 0 0 8px; }
     const last = st.drawn[st.drawn.length - 1];
     $('#status').textContent =
       lobby ? (st.isPublic
-        ? (online < 2 ? 'Waiting for another player to join.' : 'The game starts when the timer ends.')
-        : (isHost ? 'Share the code, then press START.' : 'Waiting for the host to start.'))
+        ? (online < 2 ? 'Waiting for another player to join.' : 'Pick your card, then press START.')
+        : (isHost ? 'Share the code, pick your card, then press START.' : 'Pick your card while you wait for the host.'))
       : playing ? (st.drawn.length ? `${st.drawn.length} of 75 numbers called.` : 'The first number is coming up.')
       : (st.winner ? `${st.winner.name} called bingo.` : 'All numbers have been called.');
 
@@ -530,20 +542,34 @@ h2.pl { font-size: 16px; margin: 0 0 8px; }
     }
 
     paintCard();
+    $('#cardno').textContent = you.cardNo ? `Card no. ${you.cardNo}` : '';
     $('#autodab').checked = autoDab;
 
-    // board
+    // board: card picker while waiting, called numbers once the game runs
     const drawn = new Set(st.drawn);
+    const taken = new Set(st.taken);
+    $('#board').classList.toggle('pick', lobby);
     boardCells.forEach((cell, n) => {
-      cell.classList.toggle('on', drawn.has(n));
-      cell.classList.toggle('last', n === last);
+      let cls = 'bn';
+      if (lobby) {
+        if (n === you.cardNo) cls += ' mine';
+        else if (taken.has(n)) cls += ' taken';
+      } else {
+        if (drawn.has(n)) cls += ' on';
+        if (n === last) cls += ' last';
+      }
+      cell.className = cls;
+      cell.classList.toggle('hidden', !lobby && n > 75);
+      cell.setAttribute('aria-label', lobby ? `Card ${n}` : `Number ${n}`);
     });
 
     // buttons
     const start = $('#start');
     start.classList.toggle('hidden', !lobby);
-    start.textContent = isHost ? 'START' : 'WAITING';
-    start.disabled = !isHost || (st.isPublic && online < 2);
+    const meP = st.players.find((p) => p.id === me.playerId);
+    const ready = !!(meP && meP.ready);
+    if (st.isPublic) { start.textContent = ready ? 'READY ✓' : 'START'; start.disabled = online < 2; }
+    else { start.textContent = isHost ? 'START' : 'WAITING'; start.disabled = !isHost; }
     $('#bingo').classList.toggle('hidden', !playing);
     const manager = isHost && !st.isPublic;
     $('#draw').classList.toggle('hidden', !(manager && playing));
@@ -557,7 +583,7 @@ h2.pl { font-size: 16px; margin: 0 0 8px; }
     list.replaceChildren();
     st.players.forEach((p) => {
       const s = document.createElement('span');
-      s.textContent = p.name + (p.id === me.playerId ? ' (you)' : '');
+      s.textContent = p.name + (p.id === me.playerId ? ' (you)' : '') + (lobby && st.isPublic && p.ready ? ' ✓' : '');
       if (!p.connected) s.classList.add('off');
       if (p.id === st.hostId && !st.isPublic) s.classList.add('host');
       list.appendChild(s);
@@ -583,7 +609,12 @@ h2.pl { font-size: 16px; margin: 0 0 8px; }
   }
 
   /* ---------- buttons ---------- */
-  $('#start').onclick = () => socket.emit('start_game');
+  $('#start').onclick = () => {
+    if (st && st.isPublic) {
+      const mp = st.players.find((p) => p.id === me.playerId);
+      socket.emit('ready', { on: !(mp && mp.ready) });
+    } else socket.emit('start_game');
+  };
   $('#draw').onclick = () => socket.emit('draw');
   $('#auto').onchange = (e) => socket.emit('set_auto', { seconds: Number(e.target.value) });
   $('#newgame').onclick = () => socket.emit('new_game');
