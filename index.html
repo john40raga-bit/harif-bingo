@@ -64,7 +64,7 @@
   .mini-card .mc-grid div { font-size:9px; background:#fff; color:#000; text-align:center; border-radius:2px; padding:2px 0; font-weight:700; line-height:1.2; }
   .mini-card .mc-grid div.free { background:var(--accent); }
   .mc-x { position:absolute; top:-9px; right:-9px; width:22px; height:22px; border-radius:50%; background:var(--danger); color:#fff; border:2px solid #fff; font-size:12px; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }
-  .btn-row { display:flex; gap:8px; margin-top:8px; }
+  .btn-row { display:flex; gap:8px; margin-top:8px; margin-bottom:10px; }
   .btn-row .main-btn { margin:0; padding:12px; font-size:15px; flex:1; }
   #pick-info { text-align:center; font-size:13px; color:var(--gold); margin-bottom:6px; min-height:16px; }
   .bingo-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; width:280px; background:rgba(0,0,0,.6); padding:8px; border-radius:8px; border:2px solid var(--gold); margin:0 auto; box-sizing:content-box; }
@@ -134,12 +134,12 @@
   <div id="p-ongoing-status">Game in Progress - Called: <span id="p-called-count" style="color:white; font-size:16px;">0</span>/75<br><span style="font-size:10px; color:white; font-weight:normal;">Please wait for next round</span></div>
   <div id="pick-info"></div>
   <div style="display:grid; grid-template-columns:repeat(10,1fr); gap:4px; max-height:40vh; overflow-y:auto; margin-bottom:10px;" id="grid-100"></div>
-  <div id="chosen-list"></div>
   <div class="btn-row">
     <button class="main-btn" onclick="lockChoice()" id="lock-btn">LOCK CARDS</button>
     <button class="main-btn" style="background:var(--gold); display:none;" id="lobby-btn" onclick="goToGame()">OPEN GAME</button>
     <button class="main-btn" style="background:#555; color:#fff;" onclick="leavePickerRoom()">BACK</button>
   </div>
+  <div id="chosen-list"></div>
 </div>
 
 <!-- GAME -->
