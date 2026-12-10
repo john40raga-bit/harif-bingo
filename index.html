@@ -13,6 +13,11 @@
   .main-btn { width:100%; padding:15px; background:var(--accent); color:black; border:none; border-radius:12px; font-size:18px; font-weight:bold; cursor:pointer; margin-top:10px; }
   .main-btn:disabled { opacity:.6; cursor:not-allowed; }
   .auth-container { margin:auto; background:rgba(0,0,0,.8); padding:30px; border-radius:15px; border:2px solid var(--accent); width:85%; max-width:400px; text-align:center; box-sizing:border-box; }
+  .auth-tabs { display:flex; gap:6px; margin-bottom:14px; }
+  .auth-tabs button { flex:1; padding:10px; border-radius:8px; border:1px solid var(--accent); background:rgba(0,0,0,.5); color:#fff; font-weight:800; cursor:pointer; }
+  .auth-tabs button.on { background:var(--accent); color:#000; }
+  #auth-error { color:var(--danger); font-size:13px; font-weight:bold; min-height:18px; margin:-5px 0 10px; }
+  #auth-switch a { color:var(--gold); font-weight:bold; text-decoration:underline; cursor:pointer; }
   .auth-input { width:100%; padding:12px; margin-bottom:15px; border-radius:8px; border:none; font-size:16px; font-weight:bold; box-sizing:border-box; text-align:center; }
   .stat-bar { display:grid; gap:8px; margin-bottom:10px; }
   .stat-card { background:rgba(0,0,0,.4); border:1px solid var(--accent); padding:8px; text-align:center; border-radius:8px; cursor:pointer; position:relative; font-size:13px; }
@@ -96,13 +101,21 @@
 </head>
 <body>
 
-<!-- NAME -->
-<div id="screen-name" class="screen active" style="justify-content:center;">
-  <div class="auth-container">
+<!-- LOGIN / SIGN UP -->
+<div id="screen-auth" class="screen active" style="justify-content:center;">
+  <div class="auth-container" id="auth-box">
     <h1 style="color:var(--accent); margin-top:0;">BINGO</h1>
-    <p style="color:#aaa; font-size:14px;">Free multiplayer bingo. Enter a nickname to play.</p>
-    <input class="auth-input" id="nameInput" type="text" maxlength="16" placeholder="Nickname">
-    <button class="main-btn" onclick="enterLobby()">PLAY</button>
+    <div class="auth-tabs">
+      <button id="tab-login" class="on" onclick="setAuthMode('login')">LOG IN</button>
+      <button id="tab-signup" onclick="setAuthMode('signup')">SIGN UP</button>
+    </div>
+    <p id="auth-sub" style="color:#aaa; font-size:14px;"></p>
+    <input class="auth-input" id="authUser" type="text" maxlength="16" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <input class="auth-input" id="authPass" type="password" maxlength="100" placeholder="Password">
+    <input class="auth-input" id="authPass2" type="password" maxlength="100" placeholder="Confirm password" autocomplete="new-password" style="display:none;">
+    <div id="auth-error"></div>
+    <button class="main-btn" id="auth-submit" onclick="submitAuth()">LOG IN</button>
+    <p id="auth-switch" style="font-size:13px; color:#aaa; margin-bottom:0;"></p>
   </div>
 </div>
 
@@ -110,7 +123,7 @@
 <div id="screen-stake" class="screen">
   <div class="stat-bar" style="grid-template-columns:repeat(2,1fr);">
     <div class="stat-card" onclick="document.getElementById('bingo-help-modal').style.display='flex'">Rules<b style="color:var(--gold)">Help</b></div>
-    <div class="stat-card" onclick="switchScreen('screen-name')">Player<b id="who" style="color:var(--danger)">Change name</b></div>
+    <div class="stat-card" onclick="logout()">Log out<b id="who" style="color:var(--danger)">--</b></div>
   </div>
   <div style="text-align:center; margin:30px 0;">
     <div style="color:var(--gold); font-size:32px; font-weight:900;">CHOOSE A ROOM</div>
@@ -199,16 +212,11 @@
 <div id="system-alert"></div>
 
 <script>
-const socket = io();
+const socket = io({ autoConnect: false });   // connects after login
 let autoMarkEnabled = false, autoBingoEnabled = false;
 
-let playerId = localStorage.getItem('bingo_pid');
-if (!playerId) {
-  playerId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
-  localStorage.setItem('bingo_pid', playerId);
-}
-let myName = localStorage.getItem('bingo_name') || '';
-document.getElementById('nameInput').value = myName;
+let authToken = localStorage.getItem('bingo_token') || '';
+let myName = '';
 
 let currentStakeRoom = '', selId = null, locked = false, isPlaying = false;
 let chosen = [], myCardIds = [], maxCards = 100;   // chosen = picks not yet locked; myCardIds = locked cards
@@ -228,14 +236,87 @@ function showAlert(m) {
 function haptic() { if (navigator.vibrate) navigator.vibrate(30); }
 function formatBall(n) { if (n === undefined) return ''; if (n <= 15) return 'B-'+n; if (n <= 30) return 'I-'+n; if (n <= 45) return 'N-'+n; if (n <= 60) return 'G-'+n; return 'O-'+n; }
 
-// ---------- name + lobby ----------
-function enterLobby() {
-  myName = $('nameInput').value.trim() || 'Player';
-  localStorage.setItem('bingo_name', myName);
-  $('who').textContent = myName;
+// ---------- account: log in / sign up ----------
+let authMode = 'login';
+function setAuthMode(m) {
+  authMode = m;
+  const su = m === 'signup';
+  $('tab-login').classList.toggle('on', !su); $('tab-signup').classList.toggle('on', su);
+  $('authPass2').style.display = su ? 'block' : 'none';
+  $('authPass').autocomplete = su ? 'new-password' : 'current-password';
+  $('auth-sub').textContent = su ? 'New here? Create a free account to play.' : 'Welcome back! Log in to play.';
+  $('auth-submit').textContent = su ? 'CREATE ACCOUNT' : 'LOG IN';
+  $('auth-switch').innerHTML = su ? 'Already have an account? <a onclick="setAuthMode(\'login\')">Log in</a>'
+                                  : 'New here? <a onclick="setAuthMode(\'signup\')">Create an account</a>';
+  $('auth-error').textContent = '';
+}
+async function api(path, body, token) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  let r, data = {};
+  try { r = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body || {}) }); }
+  catch (_) { throw new Error('Cannot reach the server. Check your connection.'); }
+  try { data = await r.json(); } catch (_) {}
+  if (!r.ok) throw new Error(data.error || 'Something went wrong. Try again.');
+  return data;
+}
+function startSession(token, username) {
+  authToken = token; myName = username;
+  localStorage.setItem('bingo_token', token);
+  $('who').textContent = username;
+  socket.auth = { token };
+  if (socket.connected) socket.disconnect();
+  socket.connect();
   switchScreen('screen-stake');
 }
-if (myName) $('who').textContent = myName;
+async function submitAuth() {
+  const username = $('authUser').value.trim(), password = $('authPass').value;
+  const err = m => $('auth-error').textContent = m;
+  err('');
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) return err('Username: 3-16 letters, numbers or underscores.');
+  if (authMode === 'signup') {
+    if (password.length < 6) return err('Password must be at least 6 characters.');
+    if (password !== $('authPass2').value) return err('Passwords do not match.');
+  } else if (!password) return err('Enter your password.');
+  const btn = $('auth-submit'); btn.disabled = true;
+  try {
+    const d = await api(authMode === 'signup' ? '/api/signup' : '/api/login', { username, password });
+    $('authPass').value = ''; $('authPass2').value = '';
+    startSession(d.token, d.username);
+  } catch (e) { err(e.message); }
+  btn.disabled = false;
+}
+['authUser', 'authPass', 'authPass2'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); }));
+
+function showLogin(msg) {
+  authToken = ''; myName = ''; localStorage.removeItem('bingo_token');
+  currentStakeRoom = ''; locked = false; selId = null; chosen = []; myCardIds = []; called.clear(); marks.clear();
+  $('authPass').value = ''; $('authPass2').value = '';
+  setAuthMode('login'); if (msg) $('auth-error').textContent = msg;
+  $('auth-box').style.visibility = 'visible';
+  switchScreen('screen-auth');
+}
+async function logout() {
+  if (!confirm('Log out of ' + myName + '?')) return;
+  socket.emit('leaveRoom');
+  try { await api('/api/logout', {}, authToken); } catch (_) {}
+  socket.disconnect();
+  showLogin();
+}
+// session expired or invalid
+socket.on('connect_error', err => { if (err.message === 'unauthorized') { socket.disconnect(); showLogin('Your session expired. Please log in again.'); } });
+
+setAuthMode('login');
+(async function restoreSession() {
+  if (!authToken) return;
+  $('auth-box').style.visibility = 'hidden';          // avoid flashing the login form
+  try {
+    const r = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + authToken } });
+    if (r.ok) return startSession(authToken, (await r.json()).username);
+    if (r.status === 401) { authToken = ''; localStorage.removeItem('bingo_token'); }
+  } catch (_) {}
+  $('auth-box').style.visibility = 'visible';
+})();
 
 socket.on('rooms', list => {
   list.forEach(r => {
@@ -263,9 +344,9 @@ socket.on('rooms', list => {
 });
 
 function joinRoom(stake) {
-  if (!myName) return switchScreen('screen-name');
+  if (!authToken) return switchScreen('screen-auth');
   currentStakeRoom = String(stake);
-  socket.emit('joinRoom', { roomId: currentStakeRoom, playerId, name: myName });
+  socket.emit('joinRoom', { roomId: currentStakeRoom });
 }
 function leavePickerRoom() {
   socket.emit('leaveRoom');
