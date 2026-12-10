@@ -1,11 +1,120 @@
 const express = require('express');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const { promisify } = require('util');
 const { Server } = require('socket.io');
 
+const scrypt = promisify(crypto.scrypt);
+
 const app = express();
+app.set('trust proxy', 1);            // correct client IP behind a host's proxy (rate limiting)
+app.use(express.json({ limit: '2kb' }));
 const server = http.createServer(app);
 const io = new Server(server);
+
+// ---------- Accounts ----------
+// Accounts live in users.json. Set DATA_DIR to a persistent disk/volume on your host,
+// otherwise accounts are lost whenever the host wipes its filesystem (e.g. on redeploy).
+const DATA_DIR = process.env.DATA_DIR || __dirname;
+const DB_FILE = path.join(DATA_DIR, 'users.json');
+const SESSION_DAYS = 30;
+let db = { users: {}, sessions: {} };
+try {
+  const saved = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  db.users = saved.users || {};
+  db.sessions = saved.sessions || {};
+} catch (_) { /* first run: start empty */ }
+
+function saveDb() {
+  try {
+    const tmp = DB_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(db));
+    fs.renameSync(tmp, DB_FILE);
+  } catch (e) { console.error('Could not save users.json:', e.message); }
+}
+
+const sha = t => crypto.createHash('sha256').update(t).digest('hex');
+const USERNAME_RE = /^[A-Za-z0-9_]{3,16}$/;
+
+async function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = (await scrypt(pw, salt, 64)).toString('hex');
+  return { salt, hash };
+}
+async function passwordMatches(pw, user) {
+  const { hash } = await hashPassword(pw, user.salt);
+  const a = Buffer.from(hash, 'hex'), b = Buffer.from(user.hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function newSession(userKey) {
+  const token = crypto.randomBytes(32).toString('hex');
+  db.sessions[sha(token)] = { user: userKey, created: Date.now() };
+  saveDb();
+  return token;
+}
+function userFromToken(token) {
+  if (typeof token !== 'string' || token.length > 100) return null;
+  const sess = db.sessions[sha(token)];
+  if (!sess) return null;
+  if (Date.now() - sess.created > SESSION_DAYS * 864e5) { delete db.sessions[sha(token)]; saveDb(); return null; }
+  const user = db.users[sess.user];
+  return user ? { key: sess.user, username: user.username } : null;
+}
+const bearer = req => (req.headers.authorization || '').replace(/^Bearer /, '');
+
+// very small in-memory rate limiter (per IP)
+const hits = new Map();
+function limited(key, max, windowMs, add) {
+  const now = Date.now();
+  let h = hits.get(key);
+  if (!h || h.reset < now) h = { n: 0, reset: now + windowMs };
+  if (add) h.n++;
+  hits.set(key, h);
+  return h.n > max;
+}
+setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (h.reset < now) hits.delete(k); }, 60000);
+
+app.post('/api/signup', async (req, res) => {
+  if (limited('signup:' + req.ip, 10, 3600e3, true)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+  const { username, password } = req.body || {};
+  if (typeof username !== 'string' || !USERNAME_RE.test(username)) {
+    return res.status(400).json({ error: 'Username must be 3-16 letters, numbers or underscores.' });
+  }
+  if (typeof password !== 'string' || password.length < 6 || password.length > 100) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+  const key = username.toLowerCase();
+  if (db.users[key]) return res.status(409).json({ error: 'That username is already taken.' });
+  const { salt, hash } = await hashPassword(password);
+  if (db.users[key]) return res.status(409).json({ error: 'That username is already taken.' });
+  db.users[key] = { username, salt, hash, created: Date.now() };
+  res.json({ token: newSession(key), username });
+});
+
+app.post('/api/login', async (req, res) => {
+  const lk = 'login:' + req.ip;
+  if (limited(lk, 10, 15 * 60e3, false)) return res.status(429).json({ error: 'Too many failed attempts. Try again in 15 minutes.' });
+  const { username, password } = req.body || {};
+  const key = typeof username === 'string' ? username.toLowerCase() : '';
+  const user = db.users[key];
+  const ok = user && typeof password === 'string' && password.length <= 100 && await passwordMatches(password, user);
+  if (!ok) { limited(lk, 10, 15 * 60e3, true); return res.status(401).json({ error: 'Wrong username or password.' }); }
+  res.json({ token: newSession(key), username: user.username });
+});
+
+app.get('/api/me', (req, res) => {
+  const u = userFromToken(bearer(req));
+  if (!u) return res.status(401).json({ error: 'Not logged in.' });
+  res.json({ username: u.username });
+});
+
+app.post('/api/logout', (req, res) => {
+  delete db.sessions[sha(bearer(req))];
+  saveDb();
+  res.json({ ok: true });
+});
 
 // index.html sits in the same folder as server.js (repo root)
 app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'index.html')));
@@ -162,6 +271,14 @@ setInterval(() => {
 }, 1000);
 
 // ---------- Sockets ----------
+// only logged-in players may connect
+io.use((socket, next) => {
+  const u = userFromToken(socket.handshake.auth && socket.handshake.auth.token);
+  if (!u) return next(new Error('unauthorized'));
+  socket.data.user = u;
+  next();
+});
+
 io.on('connection', socket => {
   socket.emit('rooms', Object.values(rooms).map(publicRoomState));
 
@@ -189,9 +306,11 @@ io.on('connection', socket => {
     socket.data.roomId = null;
   }
 
-  socket.on('joinRoom', ({ roomId, playerId, name } = {}) => {
+  socket.on('joinRoom', ({ roomId } = {}) => {
     const room = rooms[roomId];
-    if (!room || typeof playerId !== 'string' || playerId.length > 64) return;
+    if (!room) return;
+    const playerId = socket.data.user.key;      // identity comes from the account, not the client
+    const name = socket.data.user.username;
     detach(false);
 
     socket.data.playerId = playerId;
