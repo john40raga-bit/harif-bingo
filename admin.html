@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Bingo Admin</title>
+<style>
+  :root { --accent:#00ffcc; --bg:#072b21; --panel:rgba(0,0,0,.4); --gold:#f1c40f; --danger:#e74c3c; --ok:#2ecc71; --muted:#9bb5ab; }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:#fff; font-family:sans-serif; margin:0; padding:0 0 40px; }
+  a { color:var(--gold); }
+  header { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:12px 16px; background:rgba(0,0,0,.5); border-bottom:2px solid var(--accent); }
+  header h1 { margin:0; font-size:20px; color:var(--accent); }
+  header .who { font-size:13px; color:var(--muted); }
+  header .who button, header .who a { margin-left:10px; }
+  main { max-width:1000px; margin:0 auto; padding:14px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-bottom:14px; }
+  .stat { background:var(--panel); border:1px solid var(--accent); border-radius:8px; padding:8px; text-align:center; }
+  .stat b { display:block; font-size:22px; color:var(--accent); }
+  .stat span { font-size:10px; text-transform:uppercase; color:var(--muted); }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+  .tabs button { flex:1; min-width:90px; padding:10px; border-radius:8px; border:1px solid var(--accent); background:rgba(0,0,0,.5); color:#fff; font-weight:800; cursor:pointer; }
+  .tabs button.on { background:var(--accent); color:#000; }
+  .panel { display:none; }
+  .panel.on { display:block; }
+  .card { background:var(--panel); border:1px solid var(--accent); border-radius:10px; padding:12px; margin-bottom:12px; }
+  .card h3 { margin:0 0 8px; font-size:16px; color:var(--gold); display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .tablewrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--muted); font-size:11px; text-transform:uppercase; padding:6px; }
+  td { padding:6px; border-top:1px solid rgba(255,255,255,.1); vertical-align:middle; }
+  input, select, textarea { background:#fff; color:#000; border:none; border-radius:6px; padding:9px; font-size:14px; font-weight:bold; width:100%; }
+  textarea { resize:vertical; min-height:80px; font-family:inherit; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  button.btn { padding:8px 12px; border:none; border-radius:8px; font-weight:bold; cursor:pointer; background:var(--accent); color:#000; font-size:13px; }
+  button.btn.gold { background:var(--gold); }
+  button.btn.red { background:var(--danger); color:#fff; }
+  button.btn.grey { background:#555; color:#fff; }
+  button.btn:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; }
+  .badge { display:inline-block; font-size:10px; font-weight:bold; padding:2px 6px; border-radius:10px; margin-left:4px; color:#000; }
+  .b-admin { background:var(--gold); } .b-ban { background:var(--danger); color:#fff; } .b-on { background:var(--ok); } .b-off { background:#777; color:#fff; }
+  .chips { display:flex; flex-wrap:wrap; gap:3px; margin-top:6px; }
+  .chip { background:#fff; color:#000; font-size:11px; font-weight:bold; padding:2px 5px; border-radius:4px; }
+  .muted { color:var(--muted); font-size:12px; }
+  .msg { min-height:18px; margin-top:8px; font-size:13px; font-weight:bold; }
+  .msg.err { color:var(--danger); } .msg.ok { color:var(--ok); }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+  .hint { font-size:11px; color:var(--muted); margin-top:3px; }
+  #login { max-width:360px; margin:60px auto; text-align:center; }
+  #login input { margin-bottom:10px; text-align:center; }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.75); display:none; align-items:center; justify-content:center; z-index:100; padding:16px; }
+  .overlay .box { background:var(--bg); border:2px solid var(--accent); border-radius:12px; padding:20px; max-width:380px; width:100%; text-align:center; }
+  .temp { font-family:monospace; font-size:26px; letter-spacing:2px; background:#000; color:var(--gold); padding:10px; border-radius:8px; margin:12px 0; user-select:all; }
+  #app { display:none; }
+</style>
+</head>
+<body>
+
+<!-- LOGIN / DENIED -->
+<div id="login" class="card" style="display:none;">
+  <h1 style="color:var(--accent); margin-top:0;">Bingo Admin</h1>
+  <p id="login-note" class="muted">Log in with an admin account.</p>
+  <div id="login-form">
+    <input id="lUser" type="text" placeholder="Username" autocomplete="username" autocapitalize="none">
+    <input id="lPass" type="password" placeholder="Password" autocomplete="current-password">
+    <button class="btn" style="width:100%; padding:12px;" id="lBtn" onclick="doLogin()">LOG IN</button>
+  </div>
+  <div id="login-msg" class="msg err"></div>
+  <p><a href="/">Back to the game</a></p>
+</div>
+
+<!-- APP -->
+<div id="app">
+  <header>
+    <h1>🎱 Bingo Admin</h1>
+    <div class="who"><span id="me"></span><a href="/">Game</a><button class="btn grey" onclick="logout()">Log out</button></div>
+  </header>
+  <main>
+    <div class="stats" id="stats"></div>
+
+    <div class="tabs" id="tabs">
+      <button data-tab="rooms" class="on">Live rooms</button>
+      <button data-tab="accounts">Accounts</button>
+      <button data-tab="announce">Announce</button>
+      <button data-tab="settings">Settings</button>
+      <button data-tab="history">History</button>
+    </div>
+
+    <!-- LIVE ROOMS -->
+    <div class="panel on" id="panel-rooms">
+      <p class="muted">Updates every 3 seconds.</p>
+      <div id="rooms"></div>
+    </div>
+
+    <!-- ACCOUNTS -->
+    <div class="panel" id="panel-accounts">
+      <div class="card">
+        <input id="search" type="text" placeholder="Search username…" autocomplete="off">
+        <div class="msg" id="acc-msg"></div>
+        <div class="muted" id="acc-count"></div>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>Player</th><th>Joined</th><th>Last login</th><th>Where</th><th>Actions</th></tr></thead>
+            <tbody id="users"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ANNOUNCE -->
+    <div class="panel" id="panel-announce">
+      <div class="card">
+        <h3>📢 Send an announcement</h3>
+        <label for="annTarget">Send to</label>
+        <select id="annTarget"></select>
+        <label for="annText">Message <span id="annCount" class="muted">0/200</span></label>
+        <textarea id="annText" maxlength="200" placeholder="e.g. Server restarts in 5 minutes."></textarea>
+        <div class="row" style="margin-top:10px;"><button class="btn gold" id="annBtn" onclick="sendAnnounce()">SEND</button></div>
+        <div class="msg" id="ann-msg"></div>
+        <div class="hint">Players see it as a banner at the top of their screen for about 12 seconds.</div>
+      </div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div class="panel" id="panel-settings">
+      <div class="card">
+        <h3>⚙️ Game settings</h3>
+        <div class="grid2" id="settings-form"></div>
+        <div class="row" style="margin-top:14px;">
+          <button class="btn" id="setSave" onclick="saveSettings()">SAVE</button>
+          <button class="btn grey" onclick="fillDefaults()">Restore defaults</button>
+        </div>
+        <div class="msg" id="set-msg"></div>
+      </div>
+    </div>
+
+    <!-- HISTORY -->
+    <div class="panel" id="panel-history">
+      <div class="card">
+        <h3>Recent rounds <button class="btn grey" onclick="loadHistory()">Refresh</button></h3>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>When</th><th>Room</th><th>Game</th><th>Winner</th><th>Card</th><th>Balls</th><th>Players</th></tr></thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+        <div class="muted" id="hist-empty"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- temp password popup -->
+<div class="overlay" id="pw-overlay">
+  <div class="box">
+    <h3 style="margin-top:0; color:var(--gold);">Password reset</h3>
+    <div>New temporary password for <b id="pw-user"></b>:</div>
+    <div class="temp" id="pw-temp"></div>
+    <div class="muted">Send it to the player. It is shown only once and they are logged out everywhere.</div>
+    <div class="row" style="justify-content:center; margin-top:14px;">
+      <button class="btn" onclick="copyTemp()">Copy</button>
+      <button class="btn grey" onclick="$('pw-overlay').style.display='none'">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+let token = localStorage.getItem('bingo_token') || '';
+let currentTab = 'rooms', timers = [], settingsMeta = null;
+
+// ---------- api ----------
+async function api(method, path, body) {
+  const headers = {};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  if (body) headers['Content-Type'] = 'application/json';
+  let r, data = {};
+  try { r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
+  catch (_) { throw new Error('Cannot reach the server.'); }
+  try { data = await r.json(); } catch (_) {}
+  if (r.status === 401) { showLogin('Session expired. Log in again.'); throw new Error('Not logged in.'); }
+  if (r.status === 403 && /admin/i.test(data.error || '')) { showDenied(); throw new Error(data.error); }
+  if (!r.ok) throw new Error(data.error || 'Something went wrong.');
+  return data;
+}
+function setMsg(id, text, ok) { const e = $(id); e.textContent = text || ''; e.className = 'msg ' + (text ? (ok ? 'ok' : 'err') : ''); }
+
+// ---------- login / access ----------
+function showLogin(msg) {
+  stopPolling(); $('app').style.display = 'none'; $('login').style.display = 'block';
+  $('login-form').style.display = 'block';
+  $('login-note').textContent = 'Log in with an admin account.';
+  $('login-msg').textContent = msg || '';
+}
+function showDenied() {
+  stopPolling(); $('app').style.display = 'none'; $('login').style.display = 'block';
+  $('login-form').style.display = 'none';
+  $('login-note').textContent = 'This account is not an admin.';
+  $('login-msg').innerHTML = '<button class="btn grey" onclick="logout()">Log out</button>';
+}
+async function doLogin() {
+  const username = $('lUser').value.trim(), password = $('lPass').value;
+  $('login-msg').textContent = ''; $('lBtn').disabled = true;
+  try {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Login failed.');
+    token = d.token; localStorage.setItem('bingo_token', token); $('lPass').value = '';
+    start();
+  } catch (e) { $('login-msg').textContent = e.message; }
+  $('lBtn').disabled = false;
+}
+['lUser', 'lPass'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); }));
+async function logout() {
+  try { await fetch('/api/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }); } catch (_) {}
+  token = ''; localStorage.removeItem('bingo_token'); showLogin();
+}
+
+async function start() {
+  if (!token) return showLogin();
+  try {
+    const me = await api('GET', '/api/me');
+    if (!me.isAdmin) return showDenied();
+    $('me').textContent = me.username;
+    $('login').style.display = 'none'; $('app').style.display = 'block';
+    openTab(currentTab);
+  } catch (_) {}
+}
+
+// ---------- tabs + polling ----------
+function stopPolling() { timers.forEach(clearInterval); timers = []; }
+function openTab(name) {
+  currentTab = name; stopPolling();
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === 'panel-' + name));
+  loadOverview(); timers.push(setInterval(loadOverview, 10000));
+  if (name === 'rooms') { loadRooms(); timers.push(setInterval(loadRooms, 3000)); }
+  if (name === 'accounts') loadUsers();
+  if (name === 'announce') buildAnnounce();
+  if (name === 'settings') loadSettings();
+  if (name === 'history') loadHistory();
+}
+$('tabs').addEventListener('click', e => { if (e.target.dataset.tab) openTab(e.target.dataset.tab); });
+
+async function loadOverview() {
+  try {
+    const o = await api('GET', '/api/admin/overview');
+    const box = (n, l) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`;
+    $('stats').innerHTML = box(o.online, 'Online now') + box(o.inRooms, 'In rooms') + box(o.users, 'Accounts') +
+      box(o.banned, 'Banned') + box(o.gamesToday, 'Games (24h)') + box(o.gamesTotal, 'Games logged');
+  } catch (_) {}
+}
+
+// ---------- 2. live rooms ----------
+const ago = t => { if (!t) return 'never'; const m = Math.floor((Date.now() - t) / 60000); if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.floor(m / 60); return h < 24 ? h + ' h ago' : Math.floor(h / 24) + ' d ago'; };
+async function loadRooms() {
+  try {
+    const list = await api('GET', '/api/admin/rooms');
+    $('rooms').innerHTML = list.map(r => {
+      const live = r.phase === 'PLAYING';
+      const phase = live ? `<span class="badge b-on">LIVE ${r.called.length}/75</span>` : r.phase === 'ENDED' ? '<span class="badge b-off">ENDED</span>' : `<span class="badge b-admin">LOBBY ${r.timer}s</span>`;
+      const rows = r.players.length ? r.players.map(p => `<tr>
+          <td>${esc(p.username)} ${p.connected ? '' : '<span class="badge b-off">offline</span>'}</td>
+          <td>${p.cards} card${p.cards === 1 ? '' : 's'}</td>
+          <td><button class="btn red" data-kick="${esc(r.id)}|${esc(p.username)}">Kick</button></td></tr>`).join('')
+        : '<tr><td colspan="3" class="muted">No players</td></tr>';
+      const balls = r.called.slice(-15).reverse().map(n => `<span class="chip">${n}</span>`).join('');
+      return `<div class="card">
+        <h3><span>${esc(r.name)} ${phase} <span class="muted">game #${r.game} · ${r.taken} cards taken</span></span>
+          <button class="btn gold" data-reset="${esc(r.id)}">Reset room</button></h3>
+        ${balls ? `<div class="muted">Last called:</div><div class="chips">${balls}</div>` : ''}
+        <div class="tablewrap"><table><thead><tr><th>Player</th><th>Cards</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      </div>`;
+    }).join('');
+  } catch (_) {}
+}
+$('rooms').addEventListener('click', async e => {
+  const reset = e.target.dataset.reset, kick = e.target.dataset.kick;
+  try {
+    if (reset) {
+      if (!confirm('Reset room ' + reset + '? The current game stops and everyone goes back to the lobby.')) return;
+      await api('POST', '/api/admin/rooms/reset', { roomId: reset });
+    } else if (kick) {
+      const [roomId, username] = kick.split('|');
+      if (!confirm('Kick ' + username + ' from room ' + roomId + '?')) return;
+      await api('POST', '/api/admin/rooms/kick', { roomId, username });
+    } else return;
+    loadRooms(); loadOverview();
+  } catch (err) { alert(err.message); }
+});
+
+// ---------- 1. accounts ----------
+let searchT;
+$('search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(loadUsers, 250); });
+async function loadUsers() {
+  try {
+    const d = await api('GET', '/api/admin/users?q=' + encodeURIComponent($('search').value.trim()));
+    $('acc-count').textContent = d.total > d.users.length ? `Showing ${d.users.length} of ${d.total}. Search to narrow down.` : `${d.total} account${d.total === 1 ? '' : 's'}`;
+    $('users').innerHTML = d.users.length ? d.users.map(u => {
+      const badges = (u.isAdmin ? '<span class="badge b-admin">ADMIN</span>' : '') + (u.banned ? '<span class="badge b-ban">BANNED</span>' : '') +
+        (u.online ? '<span class="badge b-on">ONLINE</span>' : '');
+      const actions = u.isAdmin ? '<span class="muted">—</span>' : `<div class="row">
+          <button class="btn ${u.banned ? '' : 'red'}" data-ban="${esc(u.username)}" data-to="${u.banned ? 0 : 1}">${u.banned ? 'Unban' : 'Ban'}</button>
+          <button class="btn gold" data-pw="${esc(u.username)}">Reset password</button>
+          <button class="btn grey" data-del="${esc(u.username)}">Delete</button></div>`;
+      return `<tr><td>${esc(u.username)} ${badges}</td><td>${new Date(u.created).toLocaleDateString()}</td><td>${esc(ago(u.lastLogin))}</td>
+        <td>${u.room ? 'Room ' + esc(u.room) : u.online ? 'Lobby' : '—'}</td><td>${actions}</td></tr>`;
+    }).join('') : '<tr><td colspan="5" class="muted">No accounts found.</td></tr>';
+  } catch (_) {}
+}
+$('users').addEventListener('click', async e => {
+  const t = e.target;
+  try {
+    if (t.dataset.ban) {
+      const ban = t.dataset.to === '1';
+      if (!confirm((ban ? 'Ban ' : 'Unban ') + t.dataset.ban + '?' + (ban ? ' They will be logged out right away.' : ''))) return;
+      await api('POST', '/api/admin/users/ban', { username: t.dataset.ban, banned: ban });
+      setMsg('acc-msg', t.dataset.ban + (ban ? ' banned.' : ' unbanned.'), true);
+    } else if (t.dataset.del) {
+      if (!confirm('Delete ' + t.dataset.del + ' permanently? This cannot be undone.')) return;
+      await api('POST', '/api/admin/users/delete', { username: t.dataset.del });
+      setMsg('acc-msg', t.dataset.del + ' deleted.', true);
+    } else if (t.dataset.pw) {
+      if (!confirm('Reset the password for ' + t.dataset.pw + '? They will be logged out everywhere.')) return;
+      const d = await api('POST', '/api/admin/users/reset-password', { username: t.dataset.pw });
+      $('pw-user').textContent = d.username; $('pw-temp').textContent = d.tempPassword; $('pw-overlay').style.display = 'flex';
+    } else return;
+    loadUsers(); loadOverview();
+  } catch (err) { setMsg('acc-msg', err.message, false); }
+});
+function copyTemp() {
+  const t = $('pw-temp').textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
+}
+
+// ---------- 3. announcements ----------
+async function buildAnnounce() {
+  if ($('annTarget').options.length) return;
+  try {
+    const rooms = await api('GET', '/api/admin/rooms');
+    $('annTarget').innerHTML = '<option value="all">Everyone (all rooms and lobby)</option>' + rooms.map(r => `<option value="${esc(r.id)}">${esc(r.name)} only</option>`).join('');
+  } catch (_) {}
+}
+$('annText').addEventListener('input', () => $('annCount').textContent = $('annText').value.length + '/200');
+async function sendAnnounce() {
+  const message = $('annText').value.trim();
+  if (!message) return setMsg('ann-msg', 'Write a message first.', false);
+  $('annBtn').disabled = true;
+  try {
+    const d = await api('POST', '/api/admin/announce', { message, roomId: $('annTarget').value });
+    setMsg('ann-msg', `Sent to ${d.reached} player${d.reached === 1 ? '' : 's'}.`, true);
+    $('annText').value = ''; $('annCount').textContent = '0/200';
+  } catch (e) { setMsg('ann-msg', e.message, false); }
+  $('annBtn').disabled = false;
+}
+
+// ---------- 4. settings ----------
+const LABELS = {
+  JOIN_SECONDS: ['Lobby countdown (seconds)', 'How long players have to pick cards before a game starts.'],
+  CALL_MS: ['Time between balls (ms)', '3000 = one ball every 3 seconds. Applies from the next game.'],
+  RESET_MS: ['Pause after a win (ms)', 'How long the winner is shown before the room resets.'],
+  MIN_PLAYERS: ['Players needed to start', 'Players with locked cards needed when the countdown ends.'],
+  MAX_CARDS: ['Max cards per player', 'Applies to players who join a room from now on.']
+};
+async function loadSettings() {
+  try {
+    settingsMeta = await api('GET', '/api/admin/settings');
+    $('settings-form').innerHTML = Object.keys(LABELS).map(k => {
+      const [lo, hi] = settingsMeta.limits[k];
+      return `<div><label for="s-${k}">${esc(LABELS[k][0])}</label>
+        <input id="s-${k}" type="number" min="${lo}" max="${hi}" step="1" value="${settingsMeta.settings[k]}">
+        <div class="hint">${esc(LABELS[k][1])} (${lo}–${hi})</div></div>`;
+    }).join('');
+    setMsg('set-msg', '');
+  } catch (_) {}
+}
+function fillDefaults() { if (!settingsMeta) return; for (const k in settingsMeta.defaults) $('s-' + k).value = settingsMeta.defaults[k]; setMsg('set-msg', 'Defaults filled in. Press SAVE to apply.', true); }
+async function saveSettings() {
+  const settings = {};
+  for (const k in LABELS) settings[k] = Number($('s-' + k).value);
+  $('setSave').disabled = true;
+  try { await api('POST', '/api/admin/settings', { settings }); setMsg('set-msg', 'Saved.', true); }
+  catch (e) { setMsg('set-msg', e.message, false); }
+  $('setSave').disabled = false;
+}
+
+// ---------- 5. history ----------
+async function loadHistory() {
+  try {
+    const list = await api('GET', '/api/admin/history');
+    $('hist-empty').textContent = list.length ? '' : 'No rounds finished yet.';
+    $('history').innerHTML = list.map(h => `<tr>
+      <td>${new Date(h.time).toLocaleString()}</td><td>${esc(h.room)}</td><td>#${h.game}</td>
+      <td>${h.winner ? '🏆 ' + esc(h.winner) : '<span class="muted">No winner</span>'}</td>
+      <td>${h.cardId || '—'}</td><td>${h.balls}/75</td><td>${h.players}</td></tr>`).join('');
+  } catch (_) {}
+}
+
+start();
+</script>
+</body>
+</html>
