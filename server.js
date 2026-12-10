@@ -17,7 +17,7 @@ const JOIN_SECONDS = 40;     // lobby countdown before a game starts
 const CALL_MS = 3000;        // time between called balls
 const RESET_MS = 2500;       // pause after a win before the next round
 const MIN_PLAYERS = 2;       // players needed to start
-const MAX_CARDS = 4;         // cards one player may hold in a game
+const MAX_CARDS = CARD_COUNT; // no limit: a player may hold any number of cards
 const RANGES = [[1, 15], [16, 30], [31, 45], [46, 60], [61, 75]]; // B I N G O
 
 // ---------- Helpers ----------
