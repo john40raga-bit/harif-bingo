@@ -210,7 +210,7 @@ let myName = localStorage.getItem('bingo_name') || '';
 document.getElementById('nameInput').value = myName;
 
 let currentStakeRoom = '', selId = null, locked = false, isPlaying = false;
-let chosen = [], myCardIds = [], maxCards = 4;   // chosen = picks not yet locked; myCardIds = locked cards
+let chosen = [], myCardIds = [], maxCards = 100;   // chosen = picks not yet locked; myCardIds = locked cards
 let cards = {};                    // cards the server has shown us: id -> card[col][row]
 const called = new Set(), marks = new Set();
 const $ = id => document.getElementById(id);
@@ -273,7 +273,7 @@ function leavePickerRoom() {
 }
 
 socket.on('roomJoined', d => {
-  currentStakeRoom = d.room.id; maxCards = d.maxCards || 4;
+  currentStakeRoom = d.room.id; maxCards = d.maxCards || 100;
   called.clear(); marks.clear(); d.called.forEach(n => called.add(n));
   isPlaying = d.room.phase === 'PLAYING';
   Object.assign(cards, d.cards || {});
