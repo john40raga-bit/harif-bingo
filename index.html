@@ -80,6 +80,7 @@
   #p-ongoing-status { display:none; text-align:center; color:var(--gold); font-size:14px; font-weight:bold; margin-bottom:5px; background:rgba(0,0,0,.5); padding:8px; border-radius:8px; border:1px solid var(--gold); }
   .num-pick { background:rgba(0,0,0,.6); color:white; display:flex; align-items:center; justify-content:center; height:25px; font-size:12px; border-radius:4px; border:1px solid var(--accent); cursor:pointer; font-weight:bold; }
   .num-pick.selected { background:var(--accent); color:black; }
+  .num-pick.lockedmine { outline:2px solid var(--gold); }
   .num-pick.taken { background:var(--gold) !important; color:black !important; opacity:.8; cursor:not-allowed; border:1px solid white; }
   .mini-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:2px; width:65px; height:65px; background:#333; padding:3px; border-radius:4px; margin:0 auto; box-sizing:border-box; }
   .mini-cell { background:white; border-radius:2px; width:100%; aspect-ratio:1/1; box-sizing:border-box; display:flex; align-items:center; justify-content:center; }
@@ -135,7 +136,7 @@
   <div style="display:grid; grid-template-columns:repeat(10,1fr); gap:4px; max-height:40vh; overflow-y:auto; margin-bottom:10px;" id="grid-100"></div>
   <div id="chosen-list"></div>
   <div class="btn-row">
-    <button class="main-btn" onclick="lockChoice()" id="lock-btn">START</button>
+    <button class="main-btn" onclick="lockChoice()" id="lock-btn">LOCK CARDS</button>
     <button class="main-btn" style="background:var(--gold); display:none;" id="lobby-btn" onclick="goToGame()">OPEN GAME</button>
     <button class="main-btn" style="background:#555; color:#fff;" onclick="leavePickerRoom()">BACK</button>
   </div>
@@ -252,11 +253,11 @@ socket.on('rooms', list => {
   const wasPlaying = isPlaying; isPlaying = (r.phase === 'PLAYING');
   if (isPlaying) {
     $('p-ongoing-status').style.display = 'block';
-    if (!locked) { $('lock-btn').disabled = true; $('lock-btn').textContent = 'WAIT NEXT'; $('lock-btn').style.background = '#555'; }
-    else if (!wasPlaying && $('screen-picker').classList.contains('active')) goToGame();
+    $('lock-btn').disabled = true; $('lock-btn').textContent = locked ? 'LOCKED' : 'WAIT NEXT'; $('lock-btn').style.background = '#555';
+    if (locked && !wasPlaying && $('screen-picker').classList.contains('active')) goToGame();
   } else {
     $('p-ongoing-status').style.display = 'none';
-    if (!locked) { $('lock-btn').disabled = false; $('lock-btn').textContent = 'START'; $('lock-btn').style.background = 'var(--accent)'; }
+    $('lock-btn').disabled = false; $('lock-btn').textContent = 'LOCK CARDS'; $('lock-btn').style.background = 'var(--accent)';
   }
   updateLobbyBtn();
 });
@@ -284,8 +285,7 @@ socket.on('roomJoined', d => {
 
   if (locked && isPlaying) { goToGame(); return; }          // came back to a running game
   renderGrid(d.taken);
-  if (locked) { $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true; }
-  else { $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; }
+  $('lock-btn').textContent = 'LOCK CARDS'; $('lock-btn').disabled = false;
   renderChosen(); highlightSelection();
   updateLobbyBtn();
   switchScreen('screen-picker');
@@ -299,7 +299,8 @@ function renderGrid(taken) {
     d.className = 'num-pick' + (taken && taken.includes(i) && !myCardIds.includes(i) ? ' taken' : '');
     d.textContent = i; d.id = 'picker-' + i;
     d.onclick = () => {
-      if (locked || d.classList.contains('taken')) return;
+      if (isPlaying || d.classList.contains('taken')) return;
+      if (myCardIds.includes(i)) return showAlert('That card is already locked.');
       const k = chosen.indexOf(i);
       if (k >= 0) chosen.splice(k, 1);
       else {
@@ -314,18 +315,24 @@ function renderGrid(taken) {
   highlightSelection();
 }
 function highlightSelection() {
-  const mine = locked ? myCardIds : chosen;
-  document.querySelectorAll('.num-pick').forEach(e => e.classList.toggle('selected', mine.includes(Number(e.id.slice(7)))));
-  $('pick-info').textContent = locked ? `Your cards: ${myCardIds.join(', ')}`
-    : chosen.length === 0 ? 'Tap a number to pick a card. Tap more numbers to add more cards.'
-    : `${chosen.length} card${chosen.length > 1 ? 's' : ''} picked (${chosen.join(', ')}). Tap more to add, or press START.`;
+  document.querySelectorAll('.num-pick').forEach(e => {
+    const id = Number(e.id.slice(7));
+    e.classList.toggle('selected', chosen.includes(id) || myCardIds.includes(id));
+    e.classList.toggle('lockedmine', myCardIds.includes(id));
+  });
+  const lockedTxt = myCardIds.length ? `Locked: ${myCardIds.join(', ')}. ` : '';
+  $('pick-info').textContent = lockedTxt + (chosen.length
+    ? `Picked ${chosen.length} more (${chosen.join(', ')}). Press LOCK CARDS to lock them.`
+    : myCardIds.length ? 'You can still tap more numbers to add cards before the game starts.'
+    : 'Tap a number to pick a card, then press LOCK CARDS.');
 }
 // every chosen card shown small, each with an x to cancel it
 function renderChosen() {
   const box = $('chosen-list'); box.innerHTML = '';
-  (locked ? myCardIds : chosen).forEach(id => {
+  [...myCardIds, ...chosen].forEach(id => {
+    const isLocked = myCardIds.includes(id);
     const mc = document.createElement('div'); mc.className = 'mini-card';
-    const t = document.createElement('div'); t.className = 'mc-title'; t.textContent = 'Card ' + id; mc.appendChild(t);
+    const t = document.createElement('div'); t.className = 'mc-title'; t.textContent = (isLocked ? '🔒 ' : '') + 'Card ' + id; mc.appendChild(t);
     const g = document.createElement('div'); g.className = 'mc-grid';
     const card = cards[id];
     if (card) {
@@ -336,7 +343,7 @@ function renderChosen() {
       }
     } else { g.style.display = 'block'; g.style.textAlign = 'center'; g.style.color = '#888'; g.textContent = '...'; }
     mc.appendChild(g);
-    if (!locked) {
+    if (!isLocked) {
       const x = document.createElement('button'); x.className = 'mc-x'; x.textContent = '✕'; x.title = 'Cancel this card';
       x.onclick = () => { chosen = chosen.filter(n => n !== id); highlightSelection(); renderChosen(); };
       mc.appendChild(x);
@@ -356,15 +363,16 @@ socket.on('taken', arr => {
   highlightSelection();
 });
 function lockChoice() {
-  if (isPlaying || locked) return;
+  if (isPlaying) return;
   if (chosen.length === 0) return showAlert('Pick at least one card first.');
-  socket.emit('pickCards', chosen);
+  socket.emit('pickCards', [...myCardIds, ...chosen]);   // keep earlier locked cards and add the new ones
 }
 socket.on('cardsLocked', ({ cardIds, cards: map }) => {
   Object.assign(cards, map);
   myCardIds = cardIds.slice(); chosen = []; locked = true;
-  $('lock-btn').textContent = 'LOCKED'; $('lock-btn').disabled = true;
+  $('lock-btn').textContent = 'LOCK CARDS'; $('lock-btn').disabled = false;
   renderChosen(); highlightSelection(); updateLobbyBtn();
+  showAlert(`${myCardIds.length} card${myCardIds.length > 1 ? 's' : ''} locked. Pick more to add, or wait for the game.`);
 });
 function updateLobbyBtn() {
   const b = $('lobby-btn');
@@ -402,7 +410,7 @@ socket.on('ball', d => {
 socket.on('newRound', () => {
   if (!currentStakeRoom) return;
   locked = false; isPlaying = false; called.clear(); marks.clear(); selId = null; chosen = []; myCardIds = [];
-  $('lock-btn').style.display = 'block'; $('lock-btn').textContent = 'START'; $('lock-btn').disabled = false; $('lock-btn').style.background = 'var(--accent)';
+  $('lock-btn').style.display = 'block'; $('lock-btn').textContent = 'LOCK CARDS'; $('lock-btn').disabled = false; $('lock-btn').style.background = 'var(--accent)';
   $('lobby-btn').style.display = 'none';
   $('cards-list').innerHTML = '';
   updateCalledUI(); closeModal('winner-modal');
