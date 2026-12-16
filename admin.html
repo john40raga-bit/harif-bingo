@@ -82,6 +82,7 @@
 
     <div class="tabs" id="tabs">
       <button data-tab="rooms" class="on">Live rooms</button>
+      <button data-tab="payments">Payments <span id="pay-badge" class="badge b-ban" style="display:none;"></span></button>
       <button data-tab="accounts">Accounts</button>
       <button data-tab="announce">Announce</button>
       <button data-tab="settings">Settings</button>
@@ -94,6 +95,30 @@
       <div id="rooms"></div>
     </div>
 
+    <!-- PAYMENTS -->
+    <div class="panel" id="panel-payments">
+      <div class="card">
+        <h3>Waiting for you <button class="btn grey" onclick="loadPayments()">Refresh</button></h3>
+        <div class="muted">Deposit: check the money arrived, then Approve to add it to the player's balance. Withdrawal: send the money to the account number yourself, then press Paid. Reject returns a withdrawal to the player's balance.</div>
+        <div class="msg" id="pay-msg"></div>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>When</th><th>Player</th><th>Type</th><th>Amount</th><th>Details</th><th></th></tr></thead>
+            <tbody id="pay-pending"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Recently handled</h3>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>When</th><th>Player</th><th>Type</th><th>Amount</th><th>Result</th><th>By</th></tr></thead>
+            <tbody id="pay-recent"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <!-- ACCOUNTS -->
     <div class="panel" id="panel-accounts">
       <div class="card">
@@ -102,7 +127,7 @@
         <div class="muted" id="acc-count"></div>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>Player</th><th>Joined</th><th>Last login</th><th>Where</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Player</th><th>Balance</th><th>Joined</th><th>Last login</th><th>Where</th><th>Actions</th></tr></thead>
             <tbody id="users"></tbody>
           </table>
         </div>
@@ -239,6 +264,7 @@ function openTab(name) {
   loadOverview(); timers.push(setInterval(loadOverview, 10000));
   if (name === 'rooms') { loadRooms(); timers.push(setInterval(loadRooms, 3000)); }
   if (name === 'accounts') loadUsers();
+  if (name === 'payments') { loadPayments(); timers.push(setInterval(loadPayments, 5000)); }
   if (name === 'announce') buildAnnounce();
   if (name === 'settings') loadSettings();
   if (name === 'history') loadHistory();
@@ -249,8 +275,9 @@ async function loadOverview() {
   try {
     const o = await api('GET', '/api/admin/overview');
     const box = (n, l) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`;
+    const pb = $('pay-badge'); pb.textContent = o.pendingPayments; pb.style.display = o.pendingPayments ? 'inline-block' : 'none';
     $('stats').innerHTML = box(o.online, 'Online now') + box(o.inRooms, 'In rooms') + box(o.users, 'Accounts') +
-      box(o.banned, 'Banned') + box(o.gamesToday, 'Games (24h)') + box(o.gamesTotal, 'Games logged');
+      box(o.pendingPayments, 'Pending payments') + box(o.banned, 'Banned') + box(o.gamesToday, 'Games (24h)') + box(o.gamesTotal, 'Games logged');
   } catch (_) {}
 }
 
@@ -292,6 +319,34 @@ $('rooms').addEventListener('click', async e => {
   } catch (err) { alert(err.message); }
 });
 
+// ---------- payments ----------
+async function loadPayments() {
+  try {
+    const d = await api('GET', '/api/admin/payments');
+    const type = t => t === 'deposit' ? '<span class="badge b-on">DEPOSIT</span>' : '<span class="badge b-admin">WITHDRAW</span>';
+    $('pay-pending').innerHTML = d.pending.length ? d.pending.map(t => `<tr>
+      <td>${new Date(t.created).toLocaleString()}</td><td>${esc(t.username)}</td><td>${type(t.type)}</td>
+      <td><b>${t.amount.toLocaleString()}</b></td>
+      <td>${t.type === 'withdraw' ? 'Send to: <b>' + esc(t.account) + '</b>' : (t.ref ? 'Ref: ' + esc(t.ref) : '<span class="muted">no reference</span>')}</td>
+      <td><div class="row">
+        <button class="btn" data-pay="${esc(t.id)}" data-act="approve">${t.type === 'deposit' ? 'Approve' : 'Paid'}</button>
+        <button class="btn red" data-pay="${esc(t.id)}" data-act="reject">Reject</button></div></td></tr>`).join('')
+      : '<tr><td colspan="6" class="muted">Nothing waiting.</td></tr>';
+    $('pay-recent').innerHTML = d.recent.length ? d.recent.map(t => `<tr>
+      <td>${new Date(t.updated || t.created).toLocaleString()}</td><td>${esc(t.username)}</td><td>${type(t.type)}</td>
+      <td>${t.amount.toLocaleString()}</td><td>${t.status === 'approved' ? '✅ approved' : '❌ rejected'}</td><td>${esc(t.by || '')}</td></tr>`).join('')
+      : '<tr><td colspan="6" class="muted">No history yet.</td></tr>';
+  } catch (_) {}
+}
+$('pay-pending').addEventListener('click', async e => {
+  const id = e.target.dataset.pay, act = e.target.dataset.act;
+  if (!id) return;
+  const word = act === 'approve' ? 'Confirm this request as done?' : 'Reject this request?';
+  if (!confirm(word)) return;
+  try { await api('POST', '/api/admin/payments/resolve', { id, action: act }); setMsg('pay-msg', 'Done.', true); loadPayments(); loadOverview(); }
+  catch (err) { setMsg('pay-msg', err.message, false); loadPayments(); }
+});
+
 // ---------- 1. accounts ----------
 let searchT;
 $('search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(loadUsers, 250); });
@@ -306,9 +361,9 @@ async function loadUsers() {
           <button class="btn ${u.banned ? '' : 'red'}" data-ban="${esc(u.username)}" data-to="${u.banned ? 0 : 1}">${u.banned ? 'Unban' : 'Ban'}</button>
           <button class="btn gold" data-pw="${esc(u.username)}">Reset password</button>
           <button class="btn grey" data-del="${esc(u.username)}">Delete</button></div>`;
-      return `<tr><td>${esc(u.username)} ${badges}</td><td>${new Date(u.created).toLocaleDateString()}</td><td>${esc(ago(u.lastLogin))}</td>
+      return `<tr><td>${esc(u.username)} ${badges}</td><td>${Number(u.balance).toLocaleString()}</td><td>${new Date(u.created).toLocaleDateString()}</td><td>${esc(ago(u.lastLogin))}</td>
         <td>${u.room ? 'Room ' + esc(u.room) : u.online ? 'Lobby' : '—'}</td><td>${actions}</td></tr>`;
-    }).join('') : '<tr><td colspan="5" class="muted">No accounts found.</td></tr>';
+    }).join('') : '<tr><td colspan="6" class="muted">No accounts found.</td></tr>';
   } catch (_) {}
 }
 $('users').addEventListener('click', async e => {
