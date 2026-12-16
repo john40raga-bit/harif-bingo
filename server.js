@@ -20,11 +20,12 @@ const io = new Server(server);
 const DATA_DIR = process.env.DATA_DIR || __dirname;
 const DB_FILE = path.join(DATA_DIR, 'users.json');
 const SESSION_DAYS = 30;
-let db = { users: {}, sessions: {} };
+let db = { users: {}, sessions: {}, tx: [] };
 try {
   const saved = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
   db.users = saved.users || {};
   db.sessions = saved.sessions || {};
+  db.tx = saved.tx || [];
 } catch (_) { /* first run: start empty */ }
 
 function saveDb() {
@@ -443,6 +444,71 @@ io.on('connection', socket => {
   });
 });
 
+// ---------- Wallet ----------
+// Money moves outside the game (mobile money). Players ask to deposit/withdraw; an admin confirms in /admin.
+const DEPOSIT_NUMBER = process.env.DEPOSIT_NUMBER || '0945842581';
+const MAX_AMOUNT = 100000;     // largest single deposit/withdrawal
+const MAX_PENDING = 3;         // open requests of each kind per player
+const parseAmount = v => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= MAX_AMOUNT ? n : null; };
+
+function requireUser(req, res, next) {
+  const u = userFromToken(bearer(req));
+  if (!u) return res.status(401).json({ error: 'Not logged in.' });
+  req.user = u;
+  next();
+}
+function addTx(key, type, amount, extra) {
+  const t = { id: crypto.randomBytes(6).toString('hex'), user: key, type, amount, status: 'pending', created: Date.now(), ...extra };
+  db.tx.push(t);
+  if (db.tx.length > 5000) { const keep = db.tx.length - 4000; db.tx = db.tx.filter((x, i) => x.status === 'pending' || i >= keep); }
+  return t;
+}
+const historyOf = key => db.tx.filter(t => t.user === key).slice(-10).reverse()
+  .map(t => ({ id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created }));
+// tell the player's open tabs their balance changed
+function notifyWallet(key, message) {
+  const u = db.users[key];
+  if (!u) return;
+  for (const sock of io.sockets.sockets.values()) {
+    if (sock.data && sock.data.user && sock.data.user.key === key) sock.emit('wallet', { balance: u.balance || 0, message });
+  }
+}
+
+app.get('/api/wallet', requireUser, (req, res) => {
+  res.json({ balance: db.users[req.user.key].balance || 0, depositNumber: DEPOSIT_NUMBER, history: historyOf(req.user.key) });
+});
+
+app.post('/api/wallet/deposit', requireUser, (req, res) => {
+  const key = req.user.key;
+  if (limited('wallet:' + key, 20, 3600e3, true)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
+  const amount = parseAmount(req.body && req.body.amount);
+  if (!amount) return res.status(400).json({ error: `Enter a whole amount from 1 to ${MAX_AMOUNT}.` });
+  const ref = String((req.body && req.body.ref) || '').replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
+  if (db.tx.filter(t => t.user === key && t.type === 'deposit' && t.status === 'pending').length >= MAX_PENDING) {
+    return res.status(400).json({ error: 'You already have pending deposits. Wait for them to be confirmed.' });
+  }
+  addTx(key, 'deposit', amount, { ref });
+  saveDb();
+  res.json({ ok: true, balance: db.users[key].balance || 0, history: historyOf(key) });
+});
+
+app.post('/api/wallet/withdraw', requireUser, (req, res) => {
+  const key = req.user.key, user = db.users[key];
+  if (limited('wallet:' + key, 20, 3600e3, true)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
+  const amount = parseAmount(req.body && req.body.amount);
+  if (!amount) return res.status(400).json({ error: `Enter a whole amount from 1 to ${MAX_AMOUNT}.` });
+  const account = String((req.body && req.body.account) || '').replace(/[\s-]/g, '');
+  if (!/^[0-9]{6,20}$/.test(account)) return res.status(400).json({ error: 'Enter a valid account number (digits only).' });
+  if (amount > (user.balance || 0)) return res.status(400).json({ error: 'Not enough balance.' });
+  if (db.tx.filter(t => t.user === key && t.type === 'withdraw' && t.status === 'pending').length >= MAX_PENDING) {
+    return res.status(400).json({ error: 'You already have pending withdrawals. Wait for them to be processed.' });
+  }
+  user.balance = (user.balance || 0) - amount;        // held until an admin pays it out (refunded if rejected)
+  addTx(key, 'withdraw', amount, { account });
+  saveDb();
+  res.json({ ok: true, balance: user.balance, history: historyOf(key) });
+});
+
 // ---------- Admin panel ----------
 // Page: /admin   API: /api/admin/*   (every route checks the login token AND admin status)
 app.get('/admin', (_req, res) => {
@@ -514,9 +580,41 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
     banned: users.filter(u => u.banned).length,
     online: online.size,
     inRooms: [...online.values()].filter(o => o.roomId).length,
+    pendingPayments: db.tx.filter(t => t.status === 'pending').length,
     gamesToday: adminData.history.filter(h => h.time > dayAgo).length,
     gamesTotal: adminData.history.length
   });
+});
+
+// ----- payments (deposit / withdrawal requests) -----
+app.get('/api/admin/payments', requireAdmin, (_req, res) => {
+  const row = t => ({
+    id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created, updated: t.updated || null,
+    username: db.users[t.user] ? db.users[t.user].username : t.user + ' (deleted)',
+    account: t.account || null, ref: t.ref || null, by: t.by || null
+  });
+  res.json({
+    pending: db.tx.filter(t => t.status === 'pending').map(row),
+    recent: db.tx.filter(t => t.status !== 'pending').slice(-30).reverse().map(row)
+  });
+});
+app.post('/api/admin/payments/resolve', requireAdmin, (req, res) => {
+  const t = db.tx.find(x => x.id === (req.body && req.body.id));
+  const action = req.body && req.body.action;
+  if (!t || t.status !== 'pending') return res.status(404).json({ error: 'That request is already handled or does not exist.' });
+  if (action !== 'approve' && action !== 'reject') return res.status(400).json({ error: 'Bad action.' });
+  const user = db.users[t.user];
+  if (!user && !(action === 'reject')) return res.status(400).json({ error: 'That account no longer exists. Reject the request.' });
+  if (user) {
+    if (t.type === 'deposit' && action === 'approve') user.balance = (user.balance || 0) + t.amount;
+    if (t.type === 'withdraw' && action === 'reject') user.balance = (user.balance || 0) + t.amount;   // give the held money back
+  }
+  t.status = action === 'approve' ? 'approved' : 'rejected';
+  t.updated = Date.now(); t.by = req.admin.username;
+  saveDb();
+  const word = t.type === 'deposit' ? 'deposit' : 'withdrawal';
+  notifyWallet(t.user, `Your ${word} of ${t.amount} was ${t.status}.`);
+  res.json({ ok: true, status: t.status });
 });
 
 // ----- 1. accounts -----
@@ -527,7 +625,7 @@ app.get('/api/admin/users', requireAdmin, (req, res) => {
     .filter(([key]) => !q || key.includes(q))
     .map(([key, u]) => ({
       username: u.username, created: u.created, lastLogin: u.lastLogin || null,
-      banned: !!u.banned, isAdmin: isAdminKey(key),
+      banned: !!u.banned, isAdmin: isAdminKey(key), balance: u.balance || 0,
       online: online.has(key), room: online.has(key) ? online.get(key).roomId : null
     }))
     .sort((a, b) => (b.online - a.online) || a.username.localeCompare(b.username));
