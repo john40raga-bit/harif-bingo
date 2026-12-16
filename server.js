@@ -35,6 +35,10 @@ function saveDb() {
   } catch (e) { console.error('Could not save users.json:', e.message); }
 }
 
+// Admins are set with an environment variable, e.g. ADMIN_USERNAMES=yohannes,sara
+const ADMINS = new Set((process.env.ADMIN_USERNAMES || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean));
+const isAdminKey = key => ADMINS.has(key);
+
 const sha = t => crypto.createHash('sha256').update(t).digest('hex');
 const USERNAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 
@@ -60,7 +64,8 @@ function userFromToken(token) {
   if (!sess) return null;
   if (Date.now() - sess.created > SESSION_DAYS * 864e5) { delete db.sessions[sha(token)]; saveDb(); return null; }
   const user = db.users[sess.user];
-  return user ? { key: sess.user, username: user.username } : null;
+  if (!user || user.banned) return null;
+  return { key: sess.user, username: user.username, isAdmin: isAdminKey(sess.user) };
 }
 const bearer = req => (req.headers.authorization || '').replace(/^Bearer /, '');
 
@@ -89,8 +94,8 @@ app.post('/api/signup', async (req, res) => {
   if (db.users[key]) return res.status(409).json({ error: 'That username is already taken.' });
   const { salt, hash } = await hashPassword(password);
   if (db.users[key]) return res.status(409).json({ error: 'That username is already taken.' });
-  db.users[key] = { username, salt, hash, created: Date.now() };
-  res.json({ token: newSession(key), username });
+  db.users[key] = { username, salt, hash, created: Date.now(), lastLogin: Date.now() };
+  res.json({ token: newSession(key), username, isAdmin: isAdminKey(key) });
 });
 
 app.post('/api/login', async (req, res) => {
@@ -101,13 +106,15 @@ app.post('/api/login', async (req, res) => {
   const user = db.users[key];
   const ok = user && typeof password === 'string' && password.length <= 100 && await passwordMatches(password, user);
   if (!ok) { limited(lk, 10, 15 * 60e3, true); return res.status(401).json({ error: 'Wrong username or password.' }); }
-  res.json({ token: newSession(key), username: user.username });
+  if (user.banned) return res.status(403).json({ error: 'This account has been banned.' });
+  user.lastLogin = Date.now();
+  res.json({ token: newSession(key), username: user.username, isAdmin: isAdminKey(key) });
 });
 
 app.get('/api/me', (req, res) => {
   const u = userFromToken(bearer(req));
   if (!u) return res.status(401).json({ error: 'Not logged in.' });
-  res.json({ username: u.username });
+  res.json({ username: u.username, isAdmin: u.isAdmin });
 });
 
 app.post('/api/logout', (req, res) => {
@@ -122,11 +129,45 @@ app.get('/health', (_req, res) => res.send('ok'));
 
 // ---------- Settings ----------
 const CARD_COUNT = 100;      // pickable cards per game
-const JOIN_SECONDS = 40;     // lobby countdown before a game starts
-const CALL_MS = 3000;        // time between called balls
-const RESET_MS = 2500;       // pause after a win before the next round
-const MIN_PLAYERS = 2;       // players needed to start
-const MAX_CARDS = CARD_COUNT; // no limit: a player may hold any number of cards
+// Settings an admin can change from /admin (saved in admin-data.json)
+const DEFAULTS = {
+  JOIN_SECONDS: 40,          // lobby countdown before a game starts
+  CALL_MS: 3000,             // time between called balls
+  RESET_MS: 2500,            // pause after a win before the next round
+  MIN_PLAYERS: 2,            // players needed to start
+  MAX_CARDS: 4               // cards one player may hold in a game
+};
+const LIMITS = {
+  JOIN_SECONDS: [10, 300], CALL_MS: [1000, 10000], RESET_MS: [1000, 15000],
+  MIN_PLAYERS: [1, 20], MAX_CARDS: [1, CARD_COUNT]
+};
+const ADMIN_FILE = path.join(DATA_DIR, 'admin-data.json');
+let adminData = { settings: {}, history: [] };
+try { adminData = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); } catch (_) { /* first run */ }
+adminData.settings = adminData.settings || {};
+adminData.history = adminData.history || [];
+const S = { ...DEFAULTS };
+for (const k of Object.keys(DEFAULTS)) {
+  const v = Number(adminData.settings[k]);
+  if (Number.isInteger(v) && v >= LIMITS[k][0] && v <= LIMITS[k][1]) S[k] = v;
+}
+function saveAdminData() {
+  try {
+    const tmp = ADMIN_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(adminData));
+    fs.renameSync(tmp, ADMIN_FILE);
+  } catch (e) { console.error('Could not save admin-data.json:', e.message); }
+}
+// one line per finished round, newest last (capped)
+function recordRound(room, winner, cardId) {
+  adminData.history.push({
+    time: Date.now(), room: room.id, game: room.game,
+    players: readyPlayers(room).length, balls: room.called.length,
+    winner: winner || null, cardId: cardId || null
+  });
+  if (adminData.history.length > 500) adminData.history.splice(0, adminData.history.length - 500);
+  saveAdminData();
+}
 const RANGES = [[1, 15], [16, 30], [31, 45], [46, 60], [61, 75]]; // B I N G O
 
 // ---------- Helpers ----------
@@ -184,7 +225,7 @@ const rooms = {};
     id,
     name: `Room ${id}`,
     phase: 'JOINING', // JOINING -> PLAYING -> ENDED -> JOINING
-    timer: JOIN_SECONDS,
+    timer: S.JOIN_SECONDS,
     game: (i + 1) * 1000 + 1,
     called: [],
     pool: [],
@@ -213,7 +254,7 @@ function publicRoomState(room) {
 function resetRoom(room) {
   clearInterval(room.callTimer);
   room.phase = 'JOINING';
-  room.timer = JOIN_SECONDS;
+  room.timer = S.JOIN_SECONDS;
   room.called = [];
   room.pool = [];
   room.taken.clear();
@@ -236,8 +277,9 @@ function startGame(room) {
     if (room.pool.length === 0) {
       clearInterval(room.callTimer);
       io.to(channel(room.id)).emit('noWinner');
+      recordRound(room, null, null);
       room.phase = 'ENDED';
-      setTimeout(() => resetRoom(room), RESET_MS);
+      setTimeout(() => resetRoom(room), S.RESET_MS);
       return;
     }
     const ball = room.pool.pop(); // random draw (pool is shuffled)
@@ -249,7 +291,7 @@ function startGame(room) {
       count: room.called.length,
       history: room.called.slice(-5)
     });
-  }, CALL_MS);
+  }, S.CALL_MS);
 }
 
 // lobby countdown, once per second
@@ -259,11 +301,11 @@ setInterval(() => {
       room.timer--;
       const ready = readyPlayers(room).length;
       if (room.timer <= 0) {
-        if (ready >= MIN_PLAYERS) startGame(room);
+        if (ready >= S.MIN_PLAYERS) startGame(room);
         else if (ready === 1) {
           io.to(channel(room.id)).emit('notice', 'Not enough players! Starting over.');
           resetRoom(room);
-        } else room.timer = JOIN_SECONDS;
+        } else room.timer = S.JOIN_SECONDS;
       }
     }
   }
@@ -331,7 +373,7 @@ io.on('connection', socket => {
       cardIds: p.cardIds,
       cards: Object.fromEntries(p.cardIds.map(id => [id, cards[id]])),
       cardCount: CARD_COUNT,
-      maxCards: MAX_CARDS
+      maxCards: S.MAX_CARDS
     });
   });
 
@@ -344,7 +386,7 @@ io.on('connection', socket => {
     const room = currentRoom();
     const p = currentPlayer();
     if (!room || !p || !Array.isArray(ids)) return;
-    ids = [...new Set(ids.map(Number))].filter(id => cards[id]).slice(0, MAX_CARDS);
+    ids = [...new Set(ids.map(Number))].filter(id => cards[id]).slice(0, S.MAX_CARDS);
     if (!ids.length) return;
     if (room.phase !== 'JOINING') return socket.emit('notice', 'A game is already running. You will join the next round.');
     if (ids.some(id => room.taken.has(id) && !p.cardIds.includes(id))) {
@@ -357,15 +399,19 @@ io.on('connection', socket => {
     io.to(channel(room.id)).emit('taken', [...room.taken]);
   });
 
-  socket.on('claimBingo', marks => {
+  socket.on('claimBingo', payload => {
     const room = currentRoom();
     const p = currentPlayer();
     if (!room || !p || room.phase !== 'PLAYING' || !p.cardIds.length) return;
+    // new clients send { cardId, marks } (bingo on one card); an array means "check all my cards"
+    const marks = Array.isArray(payload) ? payload : payload && payload.marks;
     if (!Array.isArray(marks)) return;
+    const wanted = Array.isArray(payload) ? null : Number(payload && payload.cardId);
+    const toCheck = wanted ? p.cardIds.filter(id => id === wanted) : p.cardIds;
+    if (!toCheck.length) return;
 
-    // check every card this player holds; the first one with a pattern wins
     let winId = null, pattern = null;
-    for (const id of p.cardIds) {
+    for (const id of toCheck) {
       pattern = findWinningPattern(cards[id], room.called, marks.map(Number));
       if (pattern) { winId = id; break; }
     }
@@ -374,6 +420,7 @@ io.on('connection', socket => {
 
     clearInterval(room.callTimer);
     room.phase = 'ENDED';
+    recordRound(room, p.name, winId);
     io.to(channel(room.id)).emit('winner', {
       name: p.name,
       cardId: winId,
@@ -381,7 +428,7 @@ io.on('connection', socket => {
       pattern,
       called: room.called
     });
-    setTimeout(() => resetRoom(room), RESET_MS);
+    setTimeout(() => resetRoom(room), S.RESET_MS);
   });
 
   socket.on('leaveRoom', () => detach(true));
@@ -394,6 +441,197 @@ io.on('connection', socket => {
       resetRoom(room);
     }
   });
+});
+
+// ---------- Admin panel ----------
+// Page: /admin   API: /api/admin/*   (every route checks the login token AND admin status)
+app.get('/admin', (_req, res) => {
+  res.set('X-Robots-Tag', 'noindex');
+  res.sendFile(path.join(__dirname, 'admin.html'));
+});
+
+function requireAdmin(req, res, next) {
+  const u = userFromToken(bearer(req));
+  if (!u) return res.status(401).json({ error: 'Not logged in.' });
+  if (!u.isAdmin) return res.status(403).json({ error: 'Admin access only.' });
+  req.admin = u;
+  next();
+}
+const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => { console.error(e); res.status(500).json({ error: 'Server error.' }); });
+
+// who is connected right now: key -> { roomId }
+function onlineMap() {
+  const m = new Map();
+  for (const sock of io.sockets.sockets.values()) {
+    if (sock.data && sock.data.user) m.set(sock.data.user.key, { roomId: sock.data.roomId || null });
+  }
+  return m;
+}
+function dropSessions(key) {
+  for (const [h, sess] of Object.entries(db.sessions)) if (sess.user === key) delete db.sessions[h];
+}
+// take a player out of a room (frees their cards) and optionally tell them
+function removePlayer(room, key, kickMessage) {
+  const p = room.players.get(key);
+  if (!p) return false;
+  p.cardIds.forEach(id => room.taken.delete(id));
+  room.players.delete(key);
+  const sock = p.socketId && io.sockets.sockets.get(p.socketId);
+  if (sock) {
+    sock.leave(channel(room.id));
+    sock.data.roomId = null;
+    if (kickMessage) sock.emit('kicked', { message: kickMessage });
+  }
+  io.to(channel(room.id)).emit('taken', [...room.taken]);
+  // nobody left to play for? stop calling numbers into the void
+  if (room.phase === 'PLAYING' && [...room.players.values()].every(x => !x.socketId)) resetRoom(room);
+  return true;
+}
+// log the account out everywhere: out of rooms, sessions dropped, sockets closed
+function forceLogout(key, message) {
+  for (const room of Object.values(rooms)) removePlayer(room, key, null);
+  dropSessions(key);
+  saveDb();
+  for (const sock of [...io.sockets.sockets.values()]) {
+    if (sock.data && sock.data.user && sock.data.user.key === key) {
+      sock.emit('forceLogout', { message });
+      sock.disconnect(true);
+    }
+  }
+}
+const findUser = name => {
+  const key = typeof name === 'string' ? name.toLowerCase() : '';
+  return db.users[key] ? { key, user: db.users[key] } : null;
+};
+
+// ----- overview -----
+app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+  const online = onlineMap();
+  const users = Object.values(db.users);
+  const dayAgo = Date.now() - 864e5;
+  res.json({
+    users: users.length,
+    banned: users.filter(u => u.banned).length,
+    online: online.size,
+    inRooms: [...online.values()].filter(o => o.roomId).length,
+    gamesToday: adminData.history.filter(h => h.time > dayAgo).length,
+    gamesTotal: adminData.history.length
+  });
+});
+
+// ----- 1. accounts -----
+app.get('/api/admin/users', requireAdmin, (req, res) => {
+  const q = String(req.query.q || '').toLowerCase().trim();
+  const online = onlineMap();
+  let list = Object.entries(db.users)
+    .filter(([key]) => !q || key.includes(q))
+    .map(([key, u]) => ({
+      username: u.username, created: u.created, lastLogin: u.lastLogin || null,
+      banned: !!u.banned, isAdmin: isAdminKey(key),
+      online: online.has(key), room: online.has(key) ? online.get(key).roomId : null
+    }))
+    .sort((a, b) => (b.online - a.online) || a.username.localeCompare(b.username));
+  const total = list.length;
+  res.json({ total, users: list.slice(0, 200) });
+});
+
+function guardTarget(req, res) {
+  const t = findUser(req.body && req.body.username);
+  if (!t) { res.status(404).json({ error: 'No such account.' }); return null; }
+  if (isAdminKey(t.key)) { res.status(400).json({ error: 'Admin accounts cannot be changed here. Remove the name from ADMIN_USERNAMES first.' }); return null; }
+  return t;
+}
+app.post('/api/admin/users/ban', requireAdmin, (req, res) => {
+  const t = guardTarget(req, res); if (!t) return;
+  const banned = !!req.body.banned;
+  t.user.banned = banned;
+  if (banned) forceLogout(t.key, 'This account has been banned.'); else saveDb();
+  res.json({ ok: true, banned });
+});
+app.post('/api/admin/users/delete', requireAdmin, (req, res) => {
+  const t = guardTarget(req, res); if (!t) return;
+  forceLogout(t.key, 'This account was removed.');
+  delete db.users[t.key];
+  saveDb();
+  res.json({ ok: true });
+});
+app.post('/api/admin/users/reset-password', requireAdmin, wrap(async (req, res) => {
+  const t = guardTarget(req, res); if (!t) return;
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';   // no look-alike characters
+  const temp = Array.from(crypto.randomBytes(10), b => alphabet[b % alphabet.length]).join('');
+  const { salt, hash } = await hashPassword(temp);
+  t.user.salt = salt; t.user.hash = hash;
+  forceLogout(t.key, 'Your password was reset by an admin. Log in with the new password.');
+  res.json({ ok: true, username: t.user.username, tempPassword: temp });
+}));
+
+// ----- 2. live rooms -----
+app.get('/api/admin/rooms', requireAdmin, (_req, res) => {
+  res.json(Object.values(rooms).map(r => ({
+    id: r.id, name: r.name, phase: r.phase, timer: r.timer, game: r.game,
+    called: r.called, taken: r.taken.size,
+    players: [...r.players.values()].map(p => ({ username: p.name, cards: p.cardIds.length, connected: !!p.socketId }))
+  })));
+});
+app.post('/api/admin/rooms/reset', requireAdmin, (req, res) => {
+  const room = rooms[req.body && req.body.roomId];
+  if (!room) return res.status(404).json({ error: 'No such room.' });
+  io.to(channel(room.id)).emit('notice', 'This room was reset by an admin.');
+  resetRoom(room);
+  res.json({ ok: true });
+});
+app.post('/api/admin/rooms/kick', requireAdmin, (req, res) => {
+  const room = rooms[req.body && req.body.roomId];
+  const t = findUser(req.body && req.body.username);
+  if (!room || !t) return res.status(404).json({ error: 'Room or player not found.' });
+  const ok = removePlayer(room, t.key, 'You were removed from the room by an admin.');
+  res.json({ ok });
+});
+
+// ----- 3. announcements -----
+app.post('/api/admin/announce', requireAdmin, (req, res) => {
+  const message = String((req.body && req.body.message) || '').trim().slice(0, 200);
+  const target = String((req.body && req.body.roomId) || 'all');
+  if (!message) return res.status(400).json({ error: 'Write a message first.' });
+  let reached;
+  if (target === 'all') {
+    io.emit('announcement', { message });
+    reached = io.sockets.sockets.size;
+  } else {
+    const room = rooms[target];
+    if (!room) return res.status(404).json({ error: 'No such room.' });
+    io.to(channel(room.id)).emit('announcement', { message });
+    reached = [...room.players.values()].filter(p => p.socketId).length;
+  }
+  res.json({ ok: true, reached });
+});
+
+// ----- 4. settings -----
+app.get('/api/admin/settings', requireAdmin, (_req, res) => {
+  res.json({ settings: S, defaults: DEFAULTS, limits: LIMITS });
+});
+app.post('/api/admin/settings', requireAdmin, (req, res) => {
+  const input = (req.body && req.body.settings) || {};
+  const next = { ...S };
+  for (const k of Object.keys(DEFAULTS)) {
+    if (input[k] === undefined) continue;
+    const v = Number(input[k]);
+    if (!Number.isInteger(v) || v < LIMITS[k][0] || v > LIMITS[k][1]) {
+      return res.status(400).json({ error: `${k} must be a whole number from ${LIMITS[k][0]} to ${LIMITS[k][1]}.` });
+    }
+    next[k] = v;
+  }
+  Object.assign(S, next);
+  adminData.settings = { ...S };
+  saveAdminData();
+  // a lobby already counting down should not wait longer than the new limit
+  for (const room of Object.values(rooms)) if (room.phase === 'JOINING') room.timer = Math.min(room.timer, S.JOIN_SECONDS);
+  res.json({ ok: true, settings: S });
+});
+
+// ----- 5. round history -----
+app.get('/api/admin/history', requireAdmin, (_req, res) => {
+  res.json(adminData.history.slice(-100).reverse());
 });
 
 const PORT = process.env.PORT || 3000;
