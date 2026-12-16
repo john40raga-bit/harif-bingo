@@ -22,29 +22,42 @@
   .stat-bar { display:grid; gap:8px; margin-bottom:10px; }
   .stat-card { background:rgba(0,0,0,.4); border:1px solid var(--accent); padding:8px; text-align:center; border-radius:8px; cursor:pointer; position:relative; font-size:13px; }
   .stat-card b { display:block; color:var(--accent); font-size:11px; margin-top:4px; }
-  #wallet { margin-bottom:6px; }
-  #wallet-row { display:flex; gap:6px; flex-wrap:wrap; }
-  .w-btn { padding:10px 12px; border-radius:10px; border:1px solid var(--accent); background:rgba(0,0,0,.4); color:#fff; font-weight:800; font-size:14px; cursor:pointer; }
-  .w-main { flex:1 1 150px; border-color:var(--gold); display:flex; justify-content:space-between; align-items:center; gap:10px; }
-  .w-main b { color:var(--gold); font-size:18px; }
-  .w-act { display:none; flex:1 1 70px; }
-  .w-act.on { background:var(--accent); color:#000; }
-  #wallet.open .w-act { display:block; }
-  .wp { display:none; background:rgba(0,0,0,.5); border:1px solid var(--accent); border-radius:10px; padding:12px; margin-top:8px; }
+  #top-bar { display:flex; justify-content:space-between; align-items:stretch; gap:8px; margin-bottom:6px; }
+  .wallet-box, .tb-card { background:rgba(0,0,0,.5); border:1px solid var(--accent); border-radius:10px; padding:8px 12px; cursor:pointer; }
+  .wallet-box small, .tb-card small { display:block; font-size:9px; color:#9bb5ab; text-transform:uppercase; }
+  .wallet-box b { color:var(--gold); font-size:15px; }
+  .wb-line { display:flex; align-items:center; gap:8px; margin-top:2px; }
+  .eye { cursor:pointer; font-size:14px; user-select:none; }
+  .top-right { display:flex; gap:8px; align-items:stretch; }
+  .tb-card b { font-size:13px; color:#fff; }
+  .help-btn { background:var(--accent); color:#000; border:none; border-radius:10px; padding:0 14px; font-weight:900; cursor:pointer; }
+  #wallet-overlay { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; justify-content:center; align-items:flex-start; padding:50px 12px 12px; z-index:15000; overflow-y:auto; }
+  #wallet-box { background:#062a21; border:2px solid var(--accent); border-radius:16px; padding:14px; width:100%; max-width:520px; box-sizing:border-box; }
+  .w-tabs { display:flex; gap:6px; margin-bottom:12px; }
+  .w-tabs button { flex:1; padding:10px 4px; border:none; border-radius:10px; background:#555; color:#fff; font-weight:800; font-size:14px; cursor:pointer; }
+  .w-tabs button.on { background:var(--accent); color:#000; }
+  .w-tabs button.on[data-wtab="history"] { background:var(--gold); }
+  .wp { display:none; }
   .wp.on { display:block; }
-  .w-number { display:flex; align-items:center; justify-content:space-between; gap:8px; background:#000; border-radius:8px; padding:8px 12px; margin:6px 0 4px; }
-  .w-number span { font-size:24px; font-weight:900; letter-spacing:2px; color:var(--gold); user-select:all; }
-  .w-copy { background:var(--gold); border:none; border-radius:6px; padding:6px 10px; font-weight:bold; cursor:pointer; }
-  .w-label { display:block; font-size:12px; color:#9bb5ab; margin:10px 0 4px; }
-  .w-input { width:100%; padding:11px; border-radius:8px; border:none; font-size:16px; font-weight:bold; box-sizing:border-box; }
-  .w-msg { min-height:18px; margin-top:8px; font-size:13px; font-weight:bold; }
+  .wp h3 { text-align:center; margin:6px 0 10px; color:#fff; }
+  .w-pay { text-align:center; display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap; }
+  .w-pay .no { font-size:24px; font-weight:900; letter-spacing:1px; color:var(--accent); user-select:all; }
+  .w-copy { background:rgba(255,255,255,.15); border:none; border-radius:8px; padding:8px 10px; font-size:16px; cursor:pointer; color:#fff; }
+  .w-note { text-align:center; font-size:11px; color:var(--gold); margin:4px 0 12px; }
+  .w-input { width:100%; padding:15px; margin-bottom:10px; border-radius:12px; border:none; font-size:16px; font-weight:bold; box-sizing:border-box; background:var(--accent); color:#000; }
+  .w-input::placeholder { color:#4f8f80; }
+  .w-file { width:100%; background:#111; border-radius:10px; padding:10px; box-sizing:border-box; color:#fff; font-weight:bold; margin-bottom:10px; }
+  .w-small { text-align:center; font-size:11px; color:#9bb5ab; margin:4px 0; }
+  .w-close { display:block; margin:14px auto 2px; background:none; border:none; color:#ff3b30; font-weight:bold; cursor:pointer; font-size:14px; }
+  .w-msg { min-height:18px; margin-top:8px; font-size:13px; font-weight:bold; text-align:center; }
   .w-msg.err { color:var(--danger); } .w-msg.ok { color:var(--glow); }
-  .w-tx { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-top:1px solid rgba(255,255,255,.12); font-size:13px; }
+  .w-tx { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 0; border-top:1px solid rgba(255,255,255,.12); font-size:13px; }
   .w-tx small { display:block; color:#9bb5ab; font-size:11px; }
   .w-tx .amt { font-weight:900; font-size:15px; }
   .w-tx .amt.plus { color:var(--glow); } .w-tx .amt.minus { color:var(--danger); }
   .w-st { display:inline-block; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:10px; margin-left:6px; color:#000; background:var(--gold); }
   .w-st.approved { background:var(--glow); } .w-st.rejected { background:var(--danger); color:#fff; }
+  .stat-card b.money { color:var(--gold); }
   .room-grid { display:grid; grid-template-columns:1fr 1fr; gap:15px; }
   .stake-card { background:var(--accent); color:#000; border-radius:15px; padding:25px 10px; text-align:center; position:relative; cursor:pointer; font-weight:800; font-size:20px; }
   .player-badge { position:absolute; top:-8px; right:-8px; background:var(--danger); color:white; font-size:11px; padding:5px 9px; border-radius:50%; font-weight:bold; border:2px solid white; }
@@ -54,7 +67,7 @@
   .stat-box b { font-size:13px; color:#fff; }
   /* ---- calling page ---- */
   #screen-game { background:linear-gradient(#0b1030,#070a1c); --c-b:#1ec8f0; --c-i:#8b5cf6; --c-n:#ec4899; --c-g:#f59e0b; --c-o:#84cc16; --panel:#121738; --line:#232a5a; }
-  .g-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:10px; }
+  .g-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px; }
   .g-stat { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:8px 4px; text-align:center; }
   .g-stat span { display:block; font-size:11px; color:#7f8bd0; }
   .g-stat b { font-size:20px; color:#fff; }
@@ -147,42 +160,15 @@
 
 <!-- ROOMS -->
 <div id="screen-stake" class="screen">
-  <div class="stat-bar" id="stake-bar" style="grid-template-columns:repeat(2,1fr);">
-    <div class="stat-card" onclick="document.getElementById('bingo-help-modal').style.display='flex'">Rules<b style="color:var(--gold)">Help</b></div>
-    <div class="stat-card" id="admin-link" style="display:none;" onclick="location.href='/admin'">Admin<b style="color:var(--gold)">Panel</b></div>
-    <div class="stat-card" onclick="logout()">Log out<b id="who" style="color:var(--danger)">--</b></div>
-  </div>
-  <div id="wallet">
-    <div id="wallet-row">
-      <button class="w-btn w-main" onclick="toggleWallet()">💰 Wallet <b id="wallet-balance">0</b></button>
-      <button class="w-btn w-act" data-wtab="deposit" onclick="walletTab('deposit')">Deposit</button>
-      <button class="w-btn w-act" data-wtab="withdraw" onclick="walletTab('withdraw')">Withdraw</button>
-      <button class="w-btn w-act" data-wtab="history" onclick="walletTab('history')">History</button>
+  <div id="top-bar">
+    <div class="wallet-box" onclick="openWallet()">
+      <small>Wallet</small>
+      <div class="wb-line"><b class="bal">0 ETB</b><span class="eye" onclick="toggleEye(event)">👁</span></div>
     </div>
-
-    <div class="wp" id="wp-deposit">
-      <div style="font-size:13px; color:#cfe;">Send your deposit to this number:</div>
-      <div class="w-number"><span id="dep-number">0945842581</span><button class="w-copy" onclick="copyDepositNumber()">Copy</button></div>
-      <label class="w-label" for="dep-amount">Amount</label>
-      <input class="w-input" id="dep-amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Amount you sent">
-      <label class="w-label" for="dep-ref">Transaction ID (optional)</label>
-      <input class="w-input" id="dep-ref" type="text" maxlength="40" placeholder="From the payment message" autocomplete="off">
-      <button class="main-btn" style="margin-top:12px; padding:12px; font-size:16px;" id="dep-btn" onclick="submitDeposit()">I HAVE SENT IT</button>
-      <div class="w-msg" id="dep-msg"></div>
-    </div>
-
-    <div class="wp" id="wp-withdraw">
-      <label class="w-label" for="wd-amount">Amount</label>
-      <input class="w-input" id="wd-amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Amount to withdraw">
-      <label class="w-label" for="wd-account">Account no</label>
-      <input class="w-input" id="wd-account" type="tel" inputmode="numeric" maxlength="24" placeholder="Where to send the money" autocomplete="off">
-      <button class="main-btn" style="margin-top:12px; padding:12px; font-size:16px;" id="wd-btn" onclick="submitWithdraw()">REQUEST WITHDRAWAL</button>
-      <div class="w-msg" id="wd-msg"></div>
-    </div>
-
-    <div class="wp" id="wp-history">
-      <div style="font-size:13px; color:#cfe; margin-bottom:6px;">Last 10 transactions</div>
-      <div id="w-history"></div>
+    <div class="top-right">
+      <div class="tb-card" id="admin-link" style="display:none;" onclick="location.href='/admin'"><small>Admin</small><b>PANEL</b></div>
+      <div class="tb-card" onclick="logout()"><small>Account</small><b id="who">--</b></div>
+      <button class="help-btn" onclick="document.getElementById('bingo-help-modal').style.display='flex'">? HELP</button>
     </div>
   </div>
 
@@ -191,19 +177,21 @@
     <p>Rooms run non-stop. A game starts when 2+ players are ready.</p>
   </div>
   <div class="room-grid">
-    <div class="stake-card" onclick="joinRoom('10')"><div class="player-badge" id="count-10">0</div>Room 10<div id="status-10" style="font-size:10px;">--</div></div>
-    <div class="stake-card" onclick="joinRoom('20')"><div class="player-badge" id="count-20">0</div>Room 20<div id="status-20" style="font-size:10px;">--</div></div>
-    <div class="stake-card" onclick="joinRoom('50')"><div class="player-badge" id="count-50">0</div>Room 50<div id="status-50" style="font-size:10px;">--</div></div>
-    <div class="stake-card" onclick="joinRoom('100')"><div class="player-badge" id="count-100">0</div>Room 100<div id="status-100" style="font-size:10px;">--</div></div>
+    <div class="stake-card" onclick="joinRoom('10')"><div class="player-badge" id="count-10">0</div>Room 10<div style="font-size:11px; font-weight:700; opacity:.75;">10 ETB per card</div><div id="status-10" style="font-size:10px;">--</div></div>
+    <div class="stake-card" onclick="joinRoom('20')"><div class="player-badge" id="count-20">0</div>Room 20<div style="font-size:11px; font-weight:700; opacity:.75;">20 ETB per card</div><div id="status-20" style="font-size:10px;">--</div></div>
+    <div class="stake-card" onclick="joinRoom('50')"><div class="player-badge" id="count-50">0</div>Room 50<div style="font-size:11px; font-weight:700; opacity:.75;">50 ETB per card</div><div id="status-50" style="font-size:10px;">--</div></div>
+    <div class="stake-card" onclick="joinRoom('100')"><div class="player-badge" id="count-100">0</div>Room 100<div style="font-size:11px; font-weight:700; opacity:.75;">100 ETB per card</div><div id="status-100" style="font-size:10px;">--</div></div>
   </div>
 </div>
 
 <!-- PICKER -->
 <div id="screen-picker" class="screen">
-  <div class="stat-bar" style="grid-template-columns:repeat(3,1fr); margin-bottom:5px;">
-    <div class="stat-card">Room<b id="p-room">--</b></div>
-    <div class="stat-card">Players<b id="p-count">0/0</b></div>
-    <div class="stat-card">Timer<b id="p-timer" style="color:var(--gold); font-size:14px;">--</b></div>
+  <div class="stat-bar" style="grid-template-columns:repeat(5,1fr); gap:4px; margin-bottom:5px;">
+    <div class="stat-card" style="padding:6px 2px;" onclick="openWallet()">Wallet<b class="bal money" style="font-size:10px;">0 ETB</b><span class="eye" onclick="toggleEye(event)">👁</span></div>
+    <div class="stat-card" style="padding:6px 2px;">Stake<b id="p-stake" style="font-size:11px;">-- ETB</b></div>
+    <div class="stat-card" style="padding:6px 2px;">Win<b id="p-win" class="money" style="font-size:11px;">0 ETB</b></div>
+    <div class="stat-card" style="padding:6px 2px;">Cards<b id="p-cards" style="font-size:11px; word-break:break-word; color:#fff;">None</b></div>
+    <div class="stat-card" style="padding:6px 2px;">Timer<b id="p-timer" style="color:var(--gold); font-size:13px;">--</b></div>
   </div>
   <div id="p-ongoing-status">Game in Progress - Called: <span id="p-called-count" style="color:white; font-size:16px;">0</span>/75<br><span style="font-size:10px; color:white; font-weight:normal;">Please wait for next round</span></div>
   <div id="pick-info"></div>
@@ -224,6 +212,8 @@
     <button class="main-btn" style="background:#232a5a; color:#fff; margin:0; padding:10px; font-size:14px; width:auto;" onclick="document.getElementById('bingo-help-modal').style.display='flex'">Rules</button>
   </div>
   <div class="g-stats">
+    <div class="g-stat" onclick="openWallet()"><span>Wallet <i class="eye" onclick="toggleEye(event)" style="font-style:normal;">👁</i></span><b class="bal" style="font-size:15px; color:var(--gold);">0 ETB</b></div>
+    <div class="g-stat"><span>Win</span><b id="g-win" style="font-size:15px; color:var(--gold);">0 ETB</b></div>
     <div class="g-stat"><span>Card</span><b id="g-card">--</b></div>
     <div class="g-stat"><span>Game #</span><b id="g-no">--</b></div>
     <div class="g-stat"><span>Players</span><b id="g-players">0</b></div>
@@ -262,10 +252,50 @@
   <div class="modal-content" style="background:#1bb774; border:none; padding:25px; border-radius:15px; width:85%; max-width:340px; color:white; box-shadow:0 10px 30px rgba(0,0,0,.6);">
     <div style="font-size:45px; margin-bottom:5px;">🏆</div>
     <h2 id="win-title" style="margin:0; font-size:26px; text-transform:uppercase;">YOU</h2>
-    <h3 style="margin:10px 0; font-size:20px;">Won the game!</h3>
+    <h3 style="margin:10px 0 4px; font-size:20px;">Won the game!</h3>
+    <div id="win-prize" style="font-size:22px; font-weight:900; margin-bottom:6px;"></div>
     <p style="margin:5px 0 15px 0; font-size:14px;">Card #<span id="win-card-id">0</span></p>
     <div style="display:flex; justify-content:space-between; padding:0 15px; font-weight:900; font-size:18px; margin-bottom:8px; opacity:.9;"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div>
     <div id="win-grid" class="bingo-grid" style="margin:0 auto; border:none; background:transparent; padding:0; width:100%; max-width:250px;"></div>
+  </div>
+</div>
+
+<div id="wallet-overlay">
+  <div id="wallet-box">
+    <div class="w-tabs">
+      <button data-wtab="deposit" class="on" onclick="walletTab('deposit')">Deposit</button>
+      <button data-wtab="withdraw" onclick="walletTab('withdraw')">Withdraw</button>
+      <button data-wtab="history" onclick="walletTab('history')">History</button>
+    </div>
+
+    <div class="wp on" id="wp-deposit">
+      <h3>Deposit Funds</h3>
+      <div class="w-pay"><span>Pay to:</span><span class="no" id="dep-number">0945842581</span><button class="w-copy" onclick="copyDepositNumber()" title="Copy">📋</button></div>
+      <div class="w-note">(Min Deposit: 20 ETB)</div>
+      <input class="w-input" id="dep-amount" type="number" inputmode="numeric" min="20" step="1" placeholder="Amount (ETB)">
+      <input class="w-input" id="dep-ref" type="text" maxlength="40" placeholder="Ref No (Or attach receipt below)" autocomplete="off">
+      <div class="w-small">Attach Receipt Screenshot (Optional)</div>
+      <input class="w-file" id="dep-file" type="file" accept="image/*" onchange="pickReceipt(this)">
+      <button class="main-btn" id="dep-btn" onclick="submitDeposit()">SUBMIT DEPOSIT</button>
+      <div class="w-msg" id="dep-msg"></div>
+    </div>
+
+    <div class="wp" id="wp-withdraw">
+      <h3>Withdraw Funds</h3>
+      <div class="w-small" style="margin-bottom:10px;">Available: <b class="bal" style="color:var(--gold);">0 ETB</b></div>
+      <input class="w-input" id="wd-amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Amount (ETB)">
+      <input class="w-input" id="wd-account" type="tel" inputmode="numeric" maxlength="24" placeholder="Account no" autocomplete="off">
+      <button class="main-btn" id="wd-btn" onclick="submitWithdraw()">SUBMIT WITHDRAW</button>
+      <div class="w-msg" id="wd-msg"></div>
+    </div>
+
+    <div class="wp" id="wp-history">
+      <h3>Recent Transactions</h3>
+      <div class="w-small" style="margin-bottom:6px;">Your last 10</div>
+      <div id="w-history"></div>
+    </div>
+
+    <button class="w-close" onclick="closeWallet()">Close Wallet</button>
   </div>
 </div>
 
@@ -290,8 +320,9 @@ function switchScreen(id) {
   $(id).classList.add('active');
 }
 function closeModal(id) { $(id).style.display = 'none'; }
-function showAlert(m) {
+function showAlert(m, good) {
   const a = $('system-alert'); a.textContent = m; a.style.display = 'block';
+  a.style.background = good ? 'var(--glow)' : 'var(--danger)'; a.style.color = good ? '#000' : '#fff';
   clearTimeout(showAlert.t); showAlert.t = setTimeout(() => a.style.display = 'none', 2800);
 }
 function haptic() { if (navigator.vibrate) navigator.vibrate(30); }
@@ -324,7 +355,6 @@ async function api(path, body, token) {
 function startSession(token, username, isAdmin) {
   authToken = token; myName = username;
   $('admin-link').style.display = isAdmin ? '' : 'none';
-  $('stake-bar').style.gridTemplateColumns = isAdmin ? 'repeat(3,1fr)' : 'repeat(2,1fr)';
   localStorage.setItem('bingo_token', token);
   $('who').textContent = username;
   socket.auth = { token };
@@ -356,7 +386,7 @@ function showLogin(msg) {
   authToken = ''; myName = ''; localStorage.removeItem('bingo_token');
   currentStakeRoom = ''; locked = false; selId = null; chosen = []; myCardIds = []; called.clear(); marks.clear();
   $('authPass').value = ''; $('authPass2').value = '';
-  $('wallet').classList.remove('open'); walletTab(''); walletTabName = ''; setBalance(0);
+  closeWallet(); setBalance(0); setWin(0);
   setAuthMode('login'); if (msg) $('auth-error').textContent = msg;
   $('auth-box').style.visibility = 'visible';
   switchScreen('screen-auth');
@@ -373,8 +403,16 @@ socket.on('connect_error', err => { if (err.message === 'unauthorized') { socket
 
 // ---------- wallet ----------
 const money = n => Number(n || 0).toLocaleString();
-let walletTabName = '';
-function setBalance(b) { $('wallet-balance').textContent = money(b); }
+let myBalance = 0, balHidden = localStorage.getItem('bingo_hide_bal') === '1', walletTabName = 'deposit', receiptData = '';
+function renderBalance() {
+  const txt = balHidden ? '•••• ETB' : money(myBalance) + ' ETB';
+  document.querySelectorAll('.bal').forEach(e => e.textContent = txt);
+  document.querySelectorAll('.eye').forEach(e => e.textContent = balHidden ? '🙈' : '👁');
+}
+function setBalance(b) { myBalance = Number(b) || 0; renderBalance(); }
+function toggleEye(e) { if (e) e.stopPropagation(); balHidden = !balHidden; localStorage.setItem('bingo_hide_bal', balHidden ? '1' : '0'); renderBalance(); }
+function setWin(prize) { const t = money(prize) + ' ETB'; $('p-win').textContent = t; $('g-win').textContent = t; }
+
 async function refreshWallet() {
   if (!authToken) return;
   try {
@@ -384,47 +422,77 @@ async function refreshWallet() {
     setBalance(d.balance); $('dep-number').textContent = d.depositNumber; renderHistory(d.history);
   } catch (_) {}
 }
+const TX_LABEL = { deposit: 'Deposit', withdraw: 'Withdraw', bet: 'Bet', win: 'Win', refund: 'Refund' };
 function renderHistory(list) {
   const box = $('w-history'); box.innerHTML = '';
-  if (!list || !list.length) { box.textContent = 'No transactions yet.'; return; }
+  if (!list || !list.length) { box.className = 'w-small'; box.textContent = 'No transactions.'; return; }
+  box.className = '';
   list.forEach(t => {
     const row = document.createElement('div'); row.className = 'w-tx';
     const left = document.createElement('div');
-    const title = document.createElement('span'); title.textContent = t.type === 'deposit' ? 'Deposit' : 'Withdraw';
-    const st = document.createElement('span'); st.className = 'w-st ' + t.status; st.textContent = t.status;
-    const when = document.createElement('small'); when.textContent = new Date(t.created).toLocaleString();
-    left.append(title, st, when);
+    const title = document.createElement('span'); title.textContent = TX_LABEL[t.type] || t.type;
+    left.appendChild(title);
+    if (t.status === 'pending' || t.status === 'approved' || t.status === 'rejected') {
+      const st = document.createElement('span'); st.className = 'w-st ' + t.status; st.textContent = t.status; left.appendChild(st);
+    }
+    const when = document.createElement('small');
+    when.textContent = (t.room ? 'Room ' + t.room + ' · ' : '') + new Date(t.created).toLocaleString();
+    left.appendChild(when);
     const amt = document.createElement('span');
-    const plus = t.type === 'deposit';
+    const plus = t.type === 'deposit' || t.type === 'win' || t.type === 'refund';
     amt.className = 'amt ' + (plus ? 'plus' : 'minus'); amt.textContent = (plus ? '+' : '-') + money(t.amount);
     row.append(left, amt); box.appendChild(row);
   });
 }
-function toggleWallet() {
-  const w = $('wallet'); const open = !w.classList.contains('open');
-  w.classList.toggle('open', open);
-  if (open) refreshWallet(); else walletTab('');
-}
-function walletTab(name) {
-  walletTabName = (name === walletTabName) ? '' : name;
-  document.querySelectorAll('.wp').forEach(p => p.classList.toggle('on', p.id === 'wp-' + walletTabName));
-  document.querySelectorAll('.w-act').forEach(b => b.classList.toggle('on', b.dataset.wtab === walletTabName));
-  if (walletTabName) { $('dep-msg').textContent = ''; $('wd-msg').textContent = ''; refreshWallet(); }
+function openWallet() { $('wallet-overlay').style.display = 'flex'; walletTab('deposit', true); refreshWallet(); }
+function closeWallet() { $('wallet-overlay').style.display = 'none'; }
+function walletTab(name, keep) {
+  walletTabName = name;
+  document.querySelectorAll('.wp').forEach(p => p.classList.toggle('on', p.id === 'wp-' + name));
+  document.querySelectorAll('.w-tabs button').forEach(b => b.classList.toggle('on', b.dataset.wtab === name));
+  $('dep-msg').textContent = ''; $('wd-msg').textContent = '';
+  if (!keep) refreshWallet();
 }
 function wmsg(id, text, ok) { const e = $(id); e.textContent = text || ''; e.className = 'w-msg ' + (text ? (ok ? 'ok' : 'err') : ''); }
 function copyDepositNumber() {
   const t = $('dep-number').textContent;
   if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => wmsg('dep-msg', 'Number copied.', true)).catch(() => {});
 }
+
+// shrink the receipt photo so it uploads fast: JPEG, at most ~1000px wide
+function pickReceipt(input) {
+  receiptData = '';
+  const f = input.files && input.files[0];
+  if (!f) return;
+  if (!/^image\//.test(f.type)) { input.value = ''; return wmsg('dep-msg', 'Please choose a picture.', false); }
+  const img = new Image(), url = URL.createObjectURL(f);
+  img.onload = () => {
+    let max = 1000, q = 0.7, data = '';
+    for (let i = 0; i < 5; i++) {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      data = cv.toDataURL('image/jpeg', q);
+      if (data.length < 480000) break;
+      max = Math.round(max * 0.75); q = Math.max(0.4, q - 0.1);
+    }
+    URL.revokeObjectURL(url);
+    if (data.length >= 480000) { input.value = ''; return wmsg('dep-msg', 'That picture is too large. Try a smaller screenshot.', false); }
+    receiptData = data; wmsg('dep-msg', 'Receipt attached ✓', true);
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); input.value = ''; wmsg('dep-msg', 'Could not read that picture.', false); };
+  img.src = url;
+}
 async function submitDeposit() {
-  const amount = Number($('dep-amount').value);
-  if (!Number.isInteger(amount) || amount < 1) return wmsg('dep-msg', 'Enter the amount you sent.', false);
+  const amount = Number($('dep-amount').value), ref = $('dep-ref').value.trim();
+  if (!Number.isInteger(amount) || amount < 20) return wmsg('dep-msg', 'Minimum deposit is 20 ETB.', false);
+  if (!ref && !receiptData) return wmsg('dep-msg', 'Enter the Ref No or attach the receipt.', false);
   $('dep-btn').disabled = true;
   try {
-    const d = await api('/api/wallet/deposit', { amount, ref: $('dep-ref').value }, authToken);
-    $('dep-amount').value = ''; $('dep-ref').value = '';
+    const d = await api('/api/wallet/deposit', { amount, ref, receipt: receiptData }, authToken);
+    $('dep-amount').value = ''; $('dep-ref').value = ''; $('dep-file').value = ''; receiptData = '';
     setBalance(d.balance); renderHistory(d.history);
-    wmsg('dep-msg', 'Request sent. Your balance updates once the payment is confirmed.', true);
+    wmsg('dep-msg', 'Deposit submitted. Your balance updates once it is confirmed.', true);
   } catch (e) { wmsg('dep-msg', e.message, false); }
   $('dep-btn').disabled = false;
 }
@@ -441,7 +509,12 @@ async function submitWithdraw() {
   } catch (e) { wmsg('wd-msg', e.message, false); }
   $('wd-btn').disabled = false;
 }
-socket.on('wallet', d => { setBalance(d.balance); refreshWallet(); if (d.message) showAlert(d.message); });
+socket.on('wallet', d => {
+  setBalance(d.balance);
+  if ($('wallet-overlay').style.display === 'flex') refreshWallet();
+  if (d.message) showAlert(d.message, /approved|won/i.test(d.message));
+});
+renderBalance();
 
 // ---------- messages from the admin ----------
 socket.on('announcement', ({ message }) => {
@@ -475,8 +548,8 @@ socket.on('rooms', list => {
   });
   const r = list.find(x => x.id === currentStakeRoom);
   if (!r) return;
-  $('p-room').textContent = 'Room ' + r.id;
-  $('p-count').textContent = `${r.ready}/${r.players}`;
+  $('p-stake').textContent = r.stake + ' ETB';
+  setWin(r.prize);
   $('p-timer').textContent = r.phase === 'PLAYING' ? 'LIVE' : r.timer + 's';
   $('g-room').textContent = 'Room ' + r.id;
   $('p-called-count').textContent = r.calledCount;
@@ -512,6 +585,7 @@ socket.on('roomJoined', d => {
   locked = myCardIds.length > 0;
   buildBoard(); updateCalledUI();
   $('g-no').textContent = d.room.game;
+  $('p-stake').textContent = d.room.stake + ' ETB'; setWin(d.room.prize);
 
   if (locked && isPlaying) { goToGame(); return; }          // came back to a running game
   renderGrid(d.taken);
@@ -558,6 +632,8 @@ function highlightSelection() {
 }
 // every chosen card shown small, each with an x to cancel it
 function renderChosen() {
+  const all = [...myCardIds, ...chosen];
+  $('p-cards').textContent = all.length ? all.join(', ') : 'None';
   const box = $('chosen-list'); box.innerHTML = '';
   [...myCardIds, ...chosen].forEach(id => {
     const isLocked = myCardIds.includes(id);
@@ -767,6 +843,7 @@ socket.on('winner', d => {
   const isMe = locked && myCardIds.includes(d.cardId);
   $('win-title').textContent = isMe ? 'YOU' : d.name;
   $('win-card-id').textContent = d.cardId;
+  $('win-prize').textContent = 'Prize: ' + money(d.prize) + ' ETB';
   const grid = $('win-grid'); grid.innerHTML = '';
   const calledSet = new Set(d.called || []);
   const isWin = (r, c) => (d.pattern || []).some(p => p.r === r && p.c === c);
