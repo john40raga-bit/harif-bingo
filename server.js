@@ -10,7 +10,9 @@ const scrypt = promisify(crypto.scrypt);
 
 const app = express();
 app.set('trust proxy', 1);            // correct client IP behind a host's proxy (rate limiting)
-app.use(express.json({ limit: '2kb' }));
+const smallJson = express.json({ limit: '2kb' });
+const receiptJson = express.json({ limit: '700kb' });   // deposit requests may carry a receipt photo
+app.use((req, res, next) => (req.path === '/api/wallet/deposit' ? receiptJson : smallJson)(req, res, next));
 const server = http.createServer(app);
 const io = new Server(server);
 
@@ -136,11 +138,12 @@ const DEFAULTS = {
   CALL_MS: 3000,             // time between called balls
   RESET_MS: 2500,            // pause after a win before the next round
   MIN_PLAYERS: 2,            // players needed to start
-  MAX_CARDS: 4               // cards one player may hold in a game
+  MAX_CARDS: 4,              // cards one player may hold in a game
+  HOUSE_PERCENT: 20          // share of the prize pool the house keeps
 };
 const LIMITS = {
   JOIN_SECONDS: [10, 300], CALL_MS: [1000, 10000], RESET_MS: [1000, 15000],
-  MIN_PLAYERS: [1, 20], MAX_CARDS: [1, CARD_COUNT]
+  MIN_PLAYERS: [1, 20], MAX_CARDS: [1, CARD_COUNT], HOUSE_PERCENT: [0, 50]
 };
 const ADMIN_FILE = path.join(DATA_DIR, 'admin-data.json');
 let adminData = { settings: {}, history: [] };
@@ -160,11 +163,12 @@ function saveAdminData() {
   } catch (e) { console.error('Could not save admin-data.json:', e.message); }
 }
 // one line per finished round, newest last (capped)
-function recordRound(room, winner, cardId) {
+function recordRound(room, winner, cardId, money) {
   adminData.history.push({
     time: Date.now(), room: room.id, game: room.game,
     players: readyPlayers(room).length, balls: room.called.length,
-    winner: winner || null, cardId: cardId || null
+    winner: winner || null, cardId: cardId || null,
+    pot: (money && money.pot) || 0, prize: (money && money.prize) || 0, house: (money && money.house) || 0
   });
   if (adminData.history.length > 500) adminData.history.splice(0, adminData.history.length - 500);
   saveAdminData();
@@ -230,7 +234,8 @@ const rooms = {};
     game: (i + 1) * 1000 + 1,
     called: [],
     pool: [],
-    players: new Map(), // playerId -> { playerId, name, socketId, cardId }
+    players: new Map(), // playerId -> { playerId, name, socketId, cardIds, paid }
+    pot: 0,             // ETB collected from stakes this round
     taken: new Set(),
     callTimer: null
   };
@@ -248,9 +253,30 @@ function publicRoomState(room) {
     game: room.game,
     calledCount: room.called.length,
     players: room.players.size,
-    ready: readyPlayers(room).length
+    ready: readyPlayers(room).length,
+    stake: Number(room.id),               // ETB per card
+    pot: room.pot,
+    prize: prizeOf(room.pot)              // what the winner would get right now
   };
 }
+
+// ---------- Stakes ----------
+// Each card costs the room's stake. The house keeps HOUSE_PERCENT of the pot; the winner gets the rest.
+const prizeOf = pot => Math.floor(pot * (100 - S.HOUSE_PERCENT) / 100);
+
+function refundPlayer(room, p) {
+  if (!p || !p.paid) return;
+  const u = db.users[p.playerId];
+  room.pot -= p.paid;
+  if (u) {
+    u.balance = (u.balance || 0) + p.paid;
+    addTx(p.playerId, 'refund', p.paid, { room: room.id, status: 'done' });
+  }
+  p.paid = 0;
+  saveDb();
+  notifyWallet(p.playerId);
+}
+function refundAll(room) { for (const p of room.players.values()) refundPlayer(room, p); }
 
 function resetRoom(room) {
   clearInterval(room.callTimer);
@@ -259,10 +285,11 @@ function resetRoom(room) {
   room.called = [];
   room.pool = [];
   room.taken.clear();
+  room.pot = 0;
   // keep connected players, drop disconnected ones, clear everyone's card
   for (const [pid, p] of room.players) {
     if (!p.socketId) room.players.delete(pid);
-    else p.cardIds = [];
+    else { p.cardIds = []; p.paid = 0; }
   }
   io.to(channel(room.id)).emit('newRound', { game: room.game, timer: room.timer });
 }
@@ -279,6 +306,7 @@ function startGame(room) {
       clearInterval(room.callTimer);
       io.to(channel(room.id)).emit('noWinner');
       recordRound(room, null, null);
+      refundAll(room);                                  // nobody won: everyone gets their stake back
       room.phase = 'ENDED';
       setTimeout(() => resetRoom(room), S.RESET_MS);
       return;
@@ -304,7 +332,8 @@ setInterval(() => {
       if (room.timer <= 0) {
         if (ready >= S.MIN_PLAYERS) startGame(room);
         else if (ready === 1) {
-          io.to(channel(room.id)).emit('notice', 'Not enough players! Starting over.');
+          io.to(channel(room.id)).emit('notice', 'Not enough players! Your stake was returned. Starting over.');
+          refundAll(room);
           resetRoom(room);
         } else room.timer = S.JOIN_SECONDS;
       }
@@ -338,6 +367,7 @@ io.on('connection', socket => {
     if (p && p.socketId === socket.id) {
       // during a game, keep the seat so a refresh can reconnect
       if (room.phase === 'JOINING' || removeFully) {
+        if (room.phase === 'JOINING') refundPlayer(room, p);   // leaving a game that already started forfeits the stake
         p.cardIds.forEach(id => room.taken.delete(id));
         room.players.delete(p.playerId);
         io.to(channel(room.id)).emit('taken', [...room.taken]);
@@ -363,7 +393,7 @@ io.on('connection', socket => {
     let p = room.players.get(playerId);
     if (p) { p.socketId = socket.id; p.name = cleanName(name); }
     else {
-      p = { playerId, name: cleanName(name), socketId: socket.id, cardIds: [] };
+      p = { playerId, name: cleanName(name), socketId: socket.id, cardIds: [], paid: 0 };
       room.players.set(playerId, p);
     }
 
@@ -393,6 +423,21 @@ io.on('connection', socket => {
     if (ids.some(id => room.taken.has(id) && !p.cardIds.includes(id))) {
       return socket.emit('notice', 'One of those cards was just taken. Pick again.');
     }
+    // pay for new cards (or get money back for dropped ones)
+    const stake = Number(room.id);
+    const delta = (ids.length - p.cardIds.length) * stake;
+    const user = db.users[p.playerId];
+    if (!user) return;
+    if (delta > 0 && (user.balance || 0) < delta) {
+      return socket.emit('notice', `Not enough balance. ${ids.length - p.cardIds.length} card(s) cost ${delta} ETB. Deposit first.`);
+    }
+    if (delta !== 0) {
+      user.balance = (user.balance || 0) - delta;
+      p.paid += delta; room.pot += delta;
+      addTx(p.playerId, delta > 0 ? 'bet' : 'refund', Math.abs(delta), { room: room.id, status: 'done' });
+      saveDb();
+      notifyWallet(p.playerId);
+    }
     p.cardIds.forEach(id => room.taken.delete(id)); // changing picks before the game starts is allowed
     p.cardIds = ids;
     ids.forEach(id => room.taken.add(id));
@@ -421,13 +466,25 @@ io.on('connection', socket => {
 
     clearInterval(room.callTimer);
     room.phase = 'ENDED';
-    recordRound(room, p.name, winId);
+    // pay the winner: the pot minus the house share
+    const pot = room.pot, prize = prizeOf(pot), house = pot - prize;
+    const winner = db.users[p.playerId];
+    if (winner && prize > 0) {
+      winner.balance = (winner.balance || 0) + prize;
+      addTx(p.playerId, 'win', prize, { room: room.id, status: 'done' });
+    }
+    for (const q of room.players.values()) q.paid = 0;
+    room.pot = 0;
+    saveDb();
+    recordRound(room, p.name, winId, { pot, prize, house });
+    notifyWallet(p.playerId, `You won ${prize} ETB!`);
     io.to(channel(room.id)).emit('winner', {
       name: p.name,
       cardId: winId,
       card,
       pattern,
-      called: room.called
+      called: room.called,
+      prize
     });
     setTimeout(() => resetRoom(room), S.RESET_MS);
   });
@@ -439,6 +496,7 @@ io.on('connection', socket => {
     detach(false);
     // if everybody left mid-game, don't keep calling numbers into the void
     if (room && room.phase === 'PLAYING' && [...room.players.values()].every(p => !p.socketId)) {
+      refundAll(room);
       resetRoom(room);
     }
   });
@@ -448,8 +506,10 @@ io.on('connection', socket => {
 // Money moves outside the game (mobile money). Players ask to deposit/withdraw; an admin confirms in /admin.
 const DEPOSIT_NUMBER = process.env.DEPOSIT_NUMBER || '0945842581';
 const MAX_AMOUNT = 100000;     // largest single deposit/withdrawal
+const MIN_DEPOSIT = 20;        // smallest deposit (ETB)
+const RECEIPT_DIR = path.join(DATA_DIR, 'receipts');
 const MAX_PENDING = 3;         // open requests of each kind per player
-const parseAmount = v => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= MAX_AMOUNT ? n : null; };
+const parseAmount = (v, min = 1) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= MAX_AMOUNT ? n : null; };
 
 function requireUser(req, res, next) {
   const u = userFromToken(bearer(req));
@@ -464,7 +524,7 @@ function addTx(key, type, amount, extra) {
   return t;
 }
 const historyOf = key => db.tx.filter(t => t.user === key).slice(-10).reverse()
-  .map(t => ({ id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created }));
+  .map(t => ({ id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created, room: t.room || null }));
 // tell the player's open tabs their balance changed
 function notifyWallet(key, message) {
   const u = db.users[key];
@@ -481,13 +541,29 @@ app.get('/api/wallet', requireUser, (req, res) => {
 app.post('/api/wallet/deposit', requireUser, (req, res) => {
   const key = req.user.key;
   if (limited('wallet:' + key, 20, 3600e3, true)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
-  const amount = parseAmount(req.body && req.body.amount);
-  if (!amount) return res.status(400).json({ error: `Enter a whole amount from 1 to ${MAX_AMOUNT}.` });
+  const amount = parseAmount(req.body && req.body.amount, MIN_DEPOSIT);
+  if (!amount) return res.status(400).json({ error: `Enter a whole amount from ${MIN_DEPOSIT} to ${MAX_AMOUNT} ETB.` });
   const ref = String((req.body && req.body.ref) || '').replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
+  // optional receipt photo, sent by the page as a JPEG data URL
+  let receipt = null;
+  const rc = req.body && req.body.receipt;
+  if (rc) {
+    const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(rc));
+    const buf = m && Buffer.from(m[1], 'base64');
+    if (!buf || buf.length > 500 * 1024 || buf[0] !== 0xFF || buf[1] !== 0xD8 || buf[2] !== 0xFF) {
+      return res.status(400).json({ error: 'The receipt picture could not be used. Try another screenshot.' });
+    }
+    receipt = buf;
+  }
+  if (!ref && !receipt) return res.status(400).json({ error: 'Enter the Ref No or attach the receipt screenshot.' });
   if (db.tx.filter(t => t.user === key && t.type === 'deposit' && t.status === 'pending').length >= MAX_PENDING) {
     return res.status(400).json({ error: 'You already have pending deposits. Wait for them to be confirmed.' });
   }
-  addTx(key, 'deposit', amount, { ref });
+  const t = addTx(key, 'deposit', amount, { ref });
+  if (receipt) {
+    try { fs.mkdirSync(RECEIPT_DIR, { recursive: true }); fs.writeFileSync(path.join(RECEIPT_DIR, t.id + '.jpg'), receipt); t.receipt = true; }
+    catch (e) { console.error('Could not save receipt:', e.message); }
+  }
   saveDb();
   res.json({ ok: true, balance: db.users[key].balance || 0, history: historyOf(key) });
 });
@@ -537,9 +613,10 @@ function dropSessions(key) {
   for (const [h, sess] of Object.entries(db.sessions)) if (sess.user === key) delete db.sessions[h];
 }
 // take a player out of a room (frees their cards) and optionally tell them
-function removePlayer(room, key, kickMessage) {
+function removePlayer(room, key, kickMessage, refund) {
   const p = room.players.get(key);
   if (!p) return false;
+  if (refund || room.phase === 'JOINING') refundPlayer(room, p);   // bans/deletes during a running game forfeit the stake
   p.cardIds.forEach(id => room.taken.delete(id));
   room.players.delete(key);
   const sock = p.socketId && io.sockets.sockets.get(p.socketId);
@@ -550,7 +627,7 @@ function removePlayer(room, key, kickMessage) {
   }
   io.to(channel(room.id)).emit('taken', [...room.taken]);
   // nobody left to play for? stop calling numbers into the void
-  if (room.phase === 'PLAYING' && [...room.players.values()].every(x => !x.socketId)) resetRoom(room);
+  if (room.phase === 'PLAYING' && [...room.players.values()].every(x => !x.socketId)) { refundAll(room); resetRoom(room); }
   return true;
 }
 // log the account out everywhere: out of rooms, sessions dropped, sockets closed
@@ -582,7 +659,9 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
     inRooms: [...online.values()].filter(o => o.roomId).length,
     pendingPayments: db.tx.filter(t => t.status === 'pending').length,
     gamesToday: adminData.history.filter(h => h.time > dayAgo).length,
-    gamesTotal: adminData.history.length
+    gamesTotal: adminData.history.length,
+    houseTotal: adminData.history.reduce((a, h) => a + (h.house || 0), 0),
+    house24h: adminData.history.filter(h => h.time > dayAgo).reduce((a, h) => a + (h.house || 0), 0)
   });
 });
 
@@ -591,15 +670,22 @@ app.get('/api/admin/payments', requireAdmin, (_req, res) => {
   const row = t => ({
     id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created, updated: t.updated || null,
     username: db.users[t.user] ? db.users[t.user].username : t.user + ' (deleted)',
-    account: t.account || null, ref: t.ref || null, by: t.by || null
+    account: t.account || null, ref: t.ref || null, by: t.by || null, receipt: !!t.receipt
   });
   res.json({
     pending: db.tx.filter(t => t.status === 'pending').map(row),
-    recent: db.tx.filter(t => t.status !== 'pending').slice(-30).reverse().map(row)
+    recent: db.tx.filter(t => t.status !== 'pending' && (t.type === 'deposit' || t.type === 'withdraw')).slice(-30).reverse().map(row)
   });
 });
+app.get('/api/admin/receipt/:id', requireAdmin, (req, res) => {
+  const id = String(req.params.id || '');
+  const t = db.tx.find(x => x.id === id);
+  if (!t || !t.receipt || !/^[0-9a-f]{12}$/.test(id)) return res.status(404).json({ error: 'No receipt.' });
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.type('image/jpeg').sendFile(path.join(RECEIPT_DIR, id + '.jpg'));
+});
 app.post('/api/admin/payments/resolve', requireAdmin, (req, res) => {
-  const t = db.tx.find(x => x.id === (req.body && req.body.id));
+  const t = db.tx.find(x => x.id === (req.body && req.body.id) && (x.type === 'deposit' || x.type === 'withdraw'));
   const action = req.body && req.body.action;
   if (!t || t.status !== 'pending') return res.status(404).json({ error: 'That request is already handled or does not exist.' });
   if (action !== 'approve' && action !== 'reject') return res.status(400).json({ error: 'Bad action.' });
@@ -674,7 +760,8 @@ app.get('/api/admin/rooms', requireAdmin, (_req, res) => {
 app.post('/api/admin/rooms/reset', requireAdmin, (req, res) => {
   const room = rooms[req.body && req.body.roomId];
   if (!room) return res.status(404).json({ error: 'No such room.' });
-  io.to(channel(room.id)).emit('notice', 'This room was reset by an admin.');
+  io.to(channel(room.id)).emit('notice', room.phase === 'ENDED' ? 'This room was reset by an admin.' : 'This room was reset by an admin. Your stake was returned.');
+  if (room.phase !== 'ENDED') refundAll(room);       // a cancelled round gives everyone their stake back
   resetRoom(room);
   res.json({ ok: true });
 });
@@ -682,7 +769,7 @@ app.post('/api/admin/rooms/kick', requireAdmin, (req, res) => {
   const room = rooms[req.body && req.body.roomId];
   const t = findUser(req.body && req.body.username);
   if (!room || !t) return res.status(404).json({ error: 'Room or player not found.' });
-  const ok = removePlayer(room, t.key, 'You were removed from the room by an admin.');
+  const ok = removePlayer(room, t.key, 'You were removed from the room by an admin. Your stake was returned.', true);
   res.json({ ok });
 });
 
