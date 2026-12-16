@@ -56,8 +56,9 @@
   .card-box { width:100%; max-width:300px; background:var(--panel); border:2px solid var(--line); border-radius:14px; padding:8px; box-sizing:border-box; }
   .card-box.ready { border-color:#ff2d8a; box-shadow:0 0 14px #ff2d8a88; }
   .card-title { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:12px; color:#9aa4e0; font-weight:700; }
-  .card-title .tag { padding:2px 8px; border-radius:99px; background:#232a5a; color:#fff; font-size:11px; }
-  .card-box.ready .tag { background:#ff2d8a; }
+  .card-title .tag { padding:6px 14px; border-radius:99px; border:none; background:#232a5a; color:#fff; font-size:13px; font-weight:800; cursor:pointer; }
+  .card-title .tag:active { transform:scale(.95); }
+  .card-box.ready .tag { background:#ff2d8a; box-shadow:0 0 10px #ff2d8a; }
   .mini-hd { display:grid; grid-template-columns:repeat(5,1fr); gap:3px; margin-bottom:3px; }
   .mini-hd div { text-align:center; font-weight:900; font-size:13px; border-radius:4px; padding:2px 0; color:#fff; }
   .card-box .bingo-grid { width:auto; gap:3px; padding:4px; box-sizing:border-box; border-width:1px; }
@@ -79,6 +80,8 @@
   .n-col { background:#3498db; } .g-col { background:#2ecc71; color:black !important; text-shadow:none !important; } .o-col { background:#9b59b6; }
   .cell { width:50px; height:50px; background:#fff; color:#000; display:flex; align-items:center; justify-content:center; border-radius:5px; font-size:18px; font-weight:bold; cursor:pointer; box-sizing:border-box; border:2px solid transparent; }
   .cell.marked { background:var(--accent); color:black !important; border-color:white; box-shadow:0 0 5px var(--accent); }
+  #announcement { position:fixed; top:12px; left:50%; transform:translateX(-50%); background:var(--gold); color:#000; padding:12px 20px; border-radius:14px; font-weight:bold; z-index:20001; display:none; text-align:center; max-width:92vw; width:max-content; box-shadow:0 4px 20px rgba(0,0,0,.5); cursor:pointer; }
+  #announcement small { display:block; font-size:10px; font-weight:normal; opacity:.7; margin-top:3px; }
   #system-alert { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--danger); color:white; padding:12px 25px; border-radius:30px; font-weight:bold; z-index:20000; display:none; text-align:center; max-width:90vw; }
   .modal { display:none; position:fixed; z-index:10005; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,.9); align-items:center; justify-content:center; }
   .modal-content { background:var(--bg); border:2px solid var(--accent); padding:25px; border-radius:20px; width:90%; max-height:90vh; overflow-y:auto; text-align:center; box-sizing:border-box; }
@@ -121,8 +124,9 @@
 
 <!-- ROOMS -->
 <div id="screen-stake" class="screen">
-  <div class="stat-bar" style="grid-template-columns:repeat(2,1fr);">
+  <div class="stat-bar" id="stake-bar" style="grid-template-columns:repeat(2,1fr);">
     <div class="stat-card" onclick="document.getElementById('bingo-help-modal').style.display='flex'">Rules<b style="color:var(--gold)">Help</b></div>
+    <div class="stat-card" id="admin-link" style="display:none;" onclick="location.href='/admin'">Admin<b style="color:var(--gold)">Panel</b></div>
     <div class="stat-card" onclick="logout()">Log out<b id="who" style="color:var(--danger)">--</b></div>
   </div>
   <div style="text-align:center; margin:30px 0;">
@@ -180,7 +184,6 @@
     <div id="cards-list"></div>
     <div class="toggle-row"><span>Auto-Mark</span><label class="switch"><input type="checkbox" id="toggle-automark" onchange="autoMarkEnabled=this.checked"><span class="slider"></span></label></div>
     <div class="toggle-row"><span>Auto-Call BINGO!</span><label class="switch"><input type="checkbox" id="toggle-autobingo" onchange="autoBingoEnabled=this.checked"><span class="slider"></span></label></div>
-    <button class="main-btn" style="height:60px; margin-top:10px;" onclick="claimBingo()">BINGO!</button>
   </div>
 </div>
 
@@ -210,6 +213,7 @@
 </div>
 
 <div id="system-alert"></div>
+<div id="announcement" onclick="this.style.display='none'"><span id="announcement-text"></span><small>tap to close</small></div>
 
 <script>
 const socket = io({ autoConnect: false });   // connects after login
@@ -219,7 +223,7 @@ let authToken = localStorage.getItem('bingo_token') || '';
 let myName = '';
 
 let currentStakeRoom = '', selId = null, locked = false, isPlaying = false;
-let chosen = [], myCardIds = [], maxCards = 100;   // chosen = picks not yet locked; myCardIds = locked cards
+let chosen = [], myCardIds = [], maxCards = 4;   // chosen = picks not yet locked; myCardIds = locked cards
 let cards = {};                    // cards the server has shown us: id -> card[col][row]
 const called = new Set(), marks = new Set();
 const $ = id => document.getElementById(id);
@@ -260,8 +264,10 @@ async function api(path, body, token) {
   if (!r.ok) throw new Error(data.error || 'Something went wrong. Try again.');
   return data;
 }
-function startSession(token, username) {
+function startSession(token, username, isAdmin) {
   authToken = token; myName = username;
+  $('admin-link').style.display = isAdmin ? '' : 'none';
+  $('stake-bar').style.gridTemplateColumns = isAdmin ? 'repeat(3,1fr)' : 'repeat(2,1fr)';
   localStorage.setItem('bingo_token', token);
   $('who').textContent = username;
   socket.auth = { token };
@@ -282,7 +288,7 @@ async function submitAuth() {
   try {
     const d = await api(authMode === 'signup' ? '/api/signup' : '/api/login', { username, password });
     $('authPass').value = ''; $('authPass2').value = '';
-    startSession(d.token, d.username);
+    startSession(d.token, d.username, d.isAdmin);
   } catch (e) { err(e.message); }
   btn.disabled = false;
 }
@@ -306,13 +312,25 @@ async function logout() {
 // session expired or invalid
 socket.on('connect_error', err => { if (err.message === 'unauthorized') { socket.disconnect(); showLogin('Your session expired. Please log in again.'); } });
 
+// ---------- messages from the admin ----------
+socket.on('announcement', ({ message }) => {
+  $('announcement-text').textContent = '📢 ' + message;
+  $('announcement').style.display = 'block';
+  clearTimeout(socket.annTimer); socket.annTimer = setTimeout(() => $('announcement').style.display = 'none', 12000);
+});
+socket.on('kicked', ({ message }) => {
+  currentStakeRoom = ''; locked = false; selId = null; chosen = []; myCardIds = []; called.clear(); marks.clear();
+  switchScreen('screen-stake'); showAlert(message || 'You were removed from the room.');
+});
+socket.on('forceLogout', ({ message }) => { socket.disconnect(); showLogin(message || 'You were logged out.'); });
+
 setAuthMode('login');
 (async function restoreSession() {
   if (!authToken) return;
   $('auth-box').style.visibility = 'hidden';          // avoid flashing the login form
   try {
     const r = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + authToken } });
-    if (r.ok) return startSession(authToken, (await r.json()).username);
+    if (r.ok) { const me = await r.json(); return startSession(authToken, me.username, me.isAdmin); }
     if (r.status === 401) { authToken = ''; localStorage.removeItem('bingo_token'); }
   } catch (_) {}
   $('auth-box').style.visibility = 'visible';
@@ -355,7 +373,7 @@ function leavePickerRoom() {
 }
 
 socket.on('roomJoined', d => {
-  currentStakeRoom = d.room.id; maxCards = d.maxCards || 100;
+  currentStakeRoom = d.room.id; maxCards = d.maxCards || 4;
   called.clear(); marks.clear(); d.called.forEach(n => called.add(n));
   isPlaying = d.room.phase === 'PLAYING';
   Object.assign(cards, d.cards || {});
@@ -485,7 +503,7 @@ socket.on('ball', d => {
   if (!locked) return;
   if (autoMarkEnabled && myCardIds.some(id => cardHas(cards[id], d.ball))) { marks.add(d.ball); haptic(); }
   renderMyCards();                       // re-sorts: the card closest to BINGO moves to the top
-  if (autoBingoEnabled && checkLocalWin()) claimBingo();
+  if (autoBingoEnabled) { const w = winningCardId(); if (w) claimBingo(w); }
 });
 
 socket.on('newRound', () => {
@@ -545,7 +563,8 @@ function renderMyCards() {
     const box = document.createElement('div'); box.className = 'card-box' + (miss === 0 ? ' ready' : '');
     const title = document.createElement('div'); title.className = 'card-title';
     const name = document.createElement('span'); name.textContent = 'Card ' + id;
-    const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = miss === 0 ? 'BINGO!' : miss + ' to go';
+    const tag = document.createElement('button'); tag.className = 'tag'; tag.textContent = 'BINGO!';
+    tag.onclick = () => claimBingo(id);
     title.append(name, tag); box.appendChild(title);
 
     const hd = document.createElement('div'); hd.className = 'mini-hd';
@@ -603,14 +622,15 @@ function updateCalledUI() {
 }
 
 // true when any of my cards has a full pattern of marked squares
-function checkLocalWin() {
+function winningCardId() {
   const set = new Set(marks); set.add('FREE');
-  return myCardIds.some(id => {
+  return myCardIds.find(id => {
     const d = cards[id]; if (!d) return false;
     return LINES.some(line => line.every(([c, r]) => set.has((c === 2 && r === 2) ? 'FREE' : d[c][r])));
   });
 }
-function claimBingo() { socket.emit('claimBingo', Array.from(marks)); }
+// say BINGO on one specific card
+function claimBingo(cardId) { socket.emit('claimBingo', { cardId, marks: Array.from(marks) }); }
 
 socket.on('winner', d => {
   const isMe = locked && myCardIds.includes(d.cardId);
