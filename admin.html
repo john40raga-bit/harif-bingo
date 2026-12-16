@@ -167,7 +167,7 @@
         <h3>Recent rounds <button class="btn grey" onclick="loadHistory()">Refresh</button></h3>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>When</th><th>Room</th><th>Game</th><th>Winner</th><th>Card</th><th>Balls</th><th>Players</th></tr></thead>
+            <thead><tr><th>When</th><th>Room</th><th>Game</th><th>Winner</th><th>Card</th><th>Pot</th><th>Prize</th><th>House</th><th>Balls</th><th>Players</th></tr></thead>
             <tbody id="history"></tbody>
           </table>
         </div>
@@ -175,6 +175,15 @@
       </div>
     </div>
   </main>
+</div>
+
+<!-- receipt viewer -->
+<div class="overlay" id="rc-overlay" onclick="this.style.display='none'">
+  <div class="box" style="max-width:520px;" onclick="event.stopPropagation()">
+    <h3 style="margin-top:0; color:var(--gold);">Receipt</h3>
+    <div id="rc-body" class="muted">Loading…</div>
+    <div class="row" style="justify-content:center; margin-top:12px;"><button class="btn grey" onclick="$('rc-overlay').style.display='none'">Close</button></div>
+  </div>
 </div>
 
 <!-- temp password popup -->
@@ -277,7 +286,7 @@ async function loadOverview() {
     const box = (n, l) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`;
     const pb = $('pay-badge'); pb.textContent = o.pendingPayments; pb.style.display = o.pendingPayments ? 'inline-block' : 'none';
     $('stats').innerHTML = box(o.online, 'Online now') + box(o.inRooms, 'In rooms') + box(o.users, 'Accounts') +
-      box(o.pendingPayments, 'Pending payments') + box(o.banned, 'Banned') + box(o.gamesToday, 'Games (24h)') + box(o.gamesTotal, 'Games logged');
+      box(o.pendingPayments, 'Pending payments') + box(o.banned, 'Banned') + box(o.house24h + ' / ' + o.houseTotal, 'House ETB (24h / all)') + box(o.gamesToday, 'Games (24h)') + box(o.gamesTotal, 'Games logged');
   } catch (_) {}
 }
 
@@ -327,7 +336,7 @@ async function loadPayments() {
     $('pay-pending').innerHTML = d.pending.length ? d.pending.map(t => `<tr>
       <td>${new Date(t.created).toLocaleString()}</td><td>${esc(t.username)}</td><td>${type(t.type)}</td>
       <td><b>${t.amount.toLocaleString()}</b></td>
-      <td>${t.type === 'withdraw' ? 'Send to: <b>' + esc(t.account) + '</b>' : (t.ref ? 'Ref: ' + esc(t.ref) : '<span class="muted">no reference</span>')}</td>
+      <td>${t.type === 'withdraw' ? 'Send to: <b>' + esc(t.account) + '</b>' : ((t.ref ? 'Ref: ' + esc(t.ref) + ' ' : '') + (t.receipt ? '<button class="btn grey" data-receipt="' + esc(t.id) + '">View receipt</button>' : (t.ref ? '' : '<span class="muted">nothing attached</span>')))}</td>
       <td><div class="row">
         <button class="btn" data-pay="${esc(t.id)}" data-act="approve">${t.type === 'deposit' ? 'Approve' : 'Paid'}</button>
         <button class="btn red" data-pay="${esc(t.id)}" data-act="reject">Reject</button></div></td></tr>`).join('')
@@ -338,7 +347,17 @@ async function loadPayments() {
       : '<tr><td colspan="6" class="muted">No history yet.</td></tr>';
   } catch (_) {}
 }
+async function showReceipt(id) {
+  $('rc-overlay').style.display = 'flex'; $('rc-body').textContent = 'Loading…';
+  try {
+    const r = await fetch('/api/admin/receipt/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } });
+    if (!r.ok) throw new Error('No receipt found.');
+    const url = URL.createObjectURL(await r.blob());
+    $('rc-body').innerHTML = '<img src="' + url + '" style="max-width:100%; max-height:70vh; border-radius:8px;" alt="Receipt">';
+  } catch (e) { $('rc-body').textContent = e.message; }
+}
 $('pay-pending').addEventListener('click', async e => {
+  if (e.target.dataset.receipt) return showReceipt(e.target.dataset.receipt);
   const id = e.target.dataset.pay, act = e.target.dataset.act;
   if (!id) return;
   const word = act === 'approve' ? 'Confirm this request as done?' : 'Reject this request?';
@@ -418,7 +437,8 @@ const LABELS = {
   CALL_MS: ['Time between balls (ms)', '3000 = one ball every 3 seconds. Applies from the next game.'],
   RESET_MS: ['Pause after a win (ms)', 'How long the winner is shown before the room resets.'],
   MIN_PLAYERS: ['Players needed to start', 'Players with locked cards needed when the countdown ends.'],
-  MAX_CARDS: ['Max cards per player', 'Applies to players who join a room from now on.']
+  MAX_CARDS: ['Max cards per player', 'Applies to players who join a room from now on.'],
+  HOUSE_PERCENT: ['House share (%)', 'The house keeps this % of each round\'s pot; the winner gets the rest. Applies to the next payout.']
 };
 async function loadSettings() {
   try {
@@ -450,7 +470,7 @@ async function loadHistory() {
     $('history').innerHTML = list.map(h => `<tr>
       <td>${new Date(h.time).toLocaleString()}</td><td>${esc(h.room)}</td><td>#${h.game}</td>
       <td>${h.winner ? '🏆 ' + esc(h.winner) : '<span class="muted">No winner</span>'}</td>
-      <td>${h.cardId || '—'}</td><td>${h.balls}/75</td><td>${h.players}</td></tr>`).join('');
+      <td>${h.cardId || '—'}</td><td>${(h.pot || 0).toLocaleString()}</td><td>${(h.prize || 0).toLocaleString()}</td><td>${(h.house || 0).toLocaleString()}</td><td>${h.balls}/75</td><td>${h.players}</td></tr>`).join('');
   } catch (_) {}
 }
 
