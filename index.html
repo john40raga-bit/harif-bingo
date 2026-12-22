@@ -141,7 +141,7 @@
 <body>
 
 <!-- LOGIN / SIGN UP -->
-<div id="screen-auth" class="screen active" style="justify-content:center;">
+<div id="screen-auth" class="screen active" style="justify-content:center;"><select class="lang" aria-label="Language" onchange="setLang(this.value)" style="background:#232a5a;color:#fff;border:0;border-radius:8px;padding:8px;font-size:13px;align-self:center;margin-bottom:10px;"><option value="0">English</option><option value="1">አማርኛ</option><option value="2">ትግርኛ</option></select>
   <div class="auth-container" id="auth-box">
     <h1 style="color:var(--accent); margin-top:0;">BINGO</h1>
     <div class="auth-tabs">
@@ -168,7 +168,7 @@
     <div class="top-right">
       <div class="tb-card" id="admin-link" style="display:none;" onclick="location.href='/admin'"><small>Admin</small><b>PANEL</b></div>
       <div class="tb-card" onclick="logout()"><small>Account</small><b id="who">--</b></div>
-      <button class="help-btn" onclick="openRules()">? HELP</button>
+      <button class="help-btn" onclick="openRules()">? HELP</button><select class="lang" aria-label="Language" onchange="setLang(this.value)" style="background:#232a5a;color:#fff;border:0;border-radius:8px;padding:8px;font-size:13px;"><option value="0">English</option><option value="1">አማርኛ</option><option value="2">ትግርኛ</option></select>
     </div>
   </div>
 
@@ -209,7 +209,7 @@
   <div class="top-row" style="display:flex; gap:8px; margin-bottom:10px;">
     <button class="main-btn" style="background:#232a5a; color:#fff; margin:0; padding:10px; font-size:14px; width:auto;" onclick="backFromGame()">&larr; Back</button>
     <div style="flex:1; text-align:center; align-self:center; color:#7f8bd0; font-size:13px;" id="g-room">--</div>
-    <button class="main-btn" style="background:#232a5a; color:#fff; margin:0; padding:10px; font-size:14px; width:auto;" onclick="openRules()">Rules</button>
+    <button class="main-btn" style="background:#232a5a; color:#fff; margin:0; padding:10px; font-size:14px; width:auto;" onclick="openRules()">Rules</button><select class="lang" aria-label="Language" onchange="setLang(this.value)" style="background:#232a5a;color:#fff;border:0;border-radius:8px;padding:8px;font-size:13px;"><option value="0">English</option><option value="1">አማርኛ</option><option value="2">ትግርኛ</option></select>
   </div>
   <div class="g-stats">
     <div class="g-stat" onclick="openWallet()"><span>Wallet <i class="eye" onclick="toggleEye(event)" style="font-style:normal;">👁</i></span><b class="bal" style="font-size:15px; color:var(--gold);">0 ETB</b></div>
@@ -892,6 +892,204 @@ socket.on('noWinner', () => showAlert('All 75 numbers were called. No winner thi
 socket.on('notice', showAlert);
 
 $('toggle-automark').checked = autoMarkEnabled;
+</script>
+<script>
+// ---------- languages: each line is English|Amharic|Tigrinya ({} = a number or name) ----------
+const WORDS = `LOG IN|ግባ|እቶ
+Log in|ግባ|እቶ
+SIGN UP|ተመዝገብ|ተመዝገብ
+Wallet|ቦርሳ|ቦርሳ
+Admin|አስተዳዳሪ|ኣመሓዳሪ
+PANEL|ገጽ|ገጽ
+Account|መለያ|ሕሳብ
+? HELP|? እገዛ|? ሓገዝ
+CHOOSE A ROOM|ክፍል ይምረጡ|ክፍሊ ምረጹ
+Rooms run non-stop. A game starts when 2+ players are ready.|ክፍሎቹ ያለማቋረጥ ይሠራሉ። 2 እና ከዚያ በላይ ተጫዋቾች ሲዘጋጁ ጨዋታ ይጀምራል።|ክፍልታት ብዘይ ምቁራጽ ይሰርሑ። 2ን ካብኡ ንላዕሊን ተጻወትቲ ምስ ዝዳለዉ ጸወታ ይጅምር።
+Room {}|ክፍል {}|ክፍሊ {}
+{} ETB per card|በካርድ {} ብር|ንሓደ ካርድ {} ብር
+Stake|መደብ|ውርርድ
+Win|ሽልማት|ሽልማት
+Cards|ካርዶች|ካርድታት
+Card|ካርድ|ካርድ
+None|የለም|የለን
+Timer|ሰዓት|ግዜ
+Game in Progress - Called:|ጨዋታ በሂደት ላይ - የተጠሩ፡|ጸወታ ይካየድ ኣሎ - ዝተጸውዑ፦
+Please wait for next round|እባክዎ ቀጣዩን ዙር ይጠብቁ|በጃኹም ዝቕጽል ዙር ተጸበዩ
+LOCK CARDS|ካርዶችን ቆልፍ|ካርድታት ዕጸው
+LOCKED|ተቆልፏል|ተዓጽዩ
+WAIT NEXT|ቀጣዩን ይጠብቁ|ዝቕጽል ተጸበ
+OPEN GAME|ጨዋታውን ክፈት|ጸወታ ክፈት
+WATCH|ተመልከት|ርአ
+BACK|ተመለስ|ተመለስ
+← Back|← ተመለስ|← ተመለስ
+Rules|ደንቦች|ሕግታት
+Game #|ጨዋታ ቁ.|ጸወታ ቁ.
+Players|ተጫዋቾች|ተጻወትቲ
+Call|ጥሪ|ጻውዒት
+Watching|በመመልከት ላይ|ትዕዘብ ኣለኻ
+A game is in progress. You can join in the next round.|ጨዋታ በሂደት ላይ ነው። በቀጣዩ ዙር መግባት ይችላሉ።|ጸወታ ይካየድ ኣሎ። ኣብ ዝቕጽል ዙር ክትኣትው ትኽእል።
+Auto-Mark|ራስ-ሰር ምልክት|ባዕሉ ምልክት
+HOW TO WIN|እንዴት ማሸነፍ ይቻላል|ከመይ ትዕወት
+CLOSE RULES|ደንቦችን ዝጋ|ሕግታት ዕጸው
+Complete any one of these to win.|ለማሸነፍ ከእነዚህ አንዱን ይሙሉ።|ንምዕዋት ካብዚኦም ሓደ ምልእ።
+Complete this pattern to win.|ለማሸነፍ ይህን ቅርጽ ይሙሉ።|ንምዕዋት ነዚ ቅርጺ ምልእ።
+These are examples. Any of {} combinations counts.|እነዚህ ምሳሌዎች ናቸው። ከ{} ጥምረቶች ማንኛውም ይቆጠራል።|እዚኦም ኣብነታት እዮም። ካብ {} ጥምረታት ዝኾነ ይቑጸር።
+Win: {}|ለማሸነፍ፡ {}|ንምዕዋት፦ {}
+Any line|ማንኛውም መስመር|ዝኾነ መስመር
+Any two lines|ማንኛውም ሁለት መስመሮች|ዝኾኑ ክልተ መስመራት
+Postage stamp (any corner)|ቴምብር (ማንኛውም ጥግ)|ቴምብር (ዝኾነ ኩርናዕ)
+Four corners|አራት ማዕዘኖች|ኣርባዕተ ኩርናዓት
+Small diamond|ትንሽ አልማዝ|ንእሽቶ ኣልማዝ
+Big diamond|ትልቅ አልማዝ|ዓቢ ኣልማዝ
+Plus sign|የመደመር ምልክት|ናይ መደመር ምልክት
+Small square|ትንሽ አራት ማዕዘን|ንእሽቶ ርባዕ
+Letter X|ፊደል X|ፊደል X
+Letter T|ፊደል T|ፊደል T
+Letter L|ፊደል L|ፊደል L
+Letter H|ፊደል H|ፊደል H
+Letter U|ፊደል U|ፊደል U
+Letter Z|ፊደል Z|ፊደል Z
+Picture frame|የስዕል ፍሬም|ናይ ስእሊ ፍሬም
+Checkerboard|የዳማ ሰሌዳ|ናይ ዳማ ሰሌዳ
+Blackout (full card)|ሙሉ ካርድ|ምሉእ ካርድ
+YOU|እርስዎ|ንስኻ
+Won the game!|ጨዋታውን አሸንፏል!|ነቲ ጸወታ ተዓዊቱ!
+Card #|ካርድ ቁ.|ካርድ ቁ.
+Card {}|ካርድ {}|ካርድ {}
+{} cards|{} ካርዶች|{} ካርድታት
+BINGO!|ቢንጎ!|ቢንጎ!
+Prize: {}|ሽልማት፡ {}|ሽልማት፦ {}
+Deposit|ገንዘብ አስገባ|ገንዘብ ኣእቱ
+Withdraw|ገንዘብ አውጣ|ገንዘብ ኣውጽእ
+History|ታሪክ|ታሪኽ
+Deposit Funds|ገንዘብ ማስገቢያ|ገንዘብ መእተዊ
+Pay to:|ወደዚህ ይክፈሉ፡|ናብዚ ክፈሉ፦
+(Min Deposit: 20 ETB)|(ዝቅተኛ ማስገቢያ፡ 20 ብር)|(ዝተሓተ መእተዊ፦ 20 ብር)
+Attach Receipt Screenshot (Optional)|የደረሰኝ ፎቶ ያያይዙ (አማራጭ)|ናይ ቅብሊት ስእሊ ኣተሓሕዝ (ኣማራጺ)
+SUBMIT DEPOSIT|ማስገቢያውን ላክ|መእተዊ ስደድ
+Withdraw Funds|ገንዘብ ማውጫ|ገንዘብ መውጽኢ
+Available:|ያለው፡|ዘሎ፦
+SUBMIT WITHDRAW|የማውጫ ጥያቄ ላክ|ናይ መውጽኢ ሕቶ ስደድ
+Recent Transactions|የቅርብ ጊዜ ግብይቶች|ናይ ቀረባ ግዜ ምንቅስቓሳት
+Your last 10|የመጨረሻዎቹ 10|ናይ መወዳእታ 10
+Close Wallet|ቦርሳ ዝጋ|ቦርሳ ዕጸው
+tap to close|ለመዝጋት ይንኩ|ንምዕጻው ጠውቕ
+Bet|ውርርድ|ውርርድ
+Refund|ተመላሽ|ተመላሲ
+pending|በመጠባበቅ ላይ|ኣብ ምጽባይ
+done|ተጠናቋል|ተወዲኡ
+approved|ጸድቋል|ጸዲቑ
+rejected|ተቀባይነት አላገኘም|ተነጺጉ
+No transactions.|ግብይት የለም።|ምንቅስቓስ የለን።
+Username|የተጠቃሚ ስም|ስም ተጠቃሚ
+Password|የይለፍ ቃል|ቃል ምስጢር
+Confirm password|የይለፍ ቃል ያረጋግጡ|ቃል ምስጢር ኣረጋግጽ
+Amount (ETB)|መጠን (ብር)|መጠን (ብር)
+Ref No (Or attach receipt below)|ማጣቀሻ ቁ. (ወይም ደረሰኝ ያያይዙ)|መወከሲ ቁ. (ወይ ቅብሊት ኣተሓሕዝ)
+Account no|የሂሳብ ቁጥር|ቁጽሪ ሕሳብ
+New here? Create a free account to play.|አዲስ ነዎት? ለመጫወት ነጻ መለያ ይክፈቱ።|ሓድሽ ዲኻ? ንምጽዋት ናጻ ሕሳብ ክፈት።
+Welcome back! Log in to play.|እንኳን ደህና መጡ! ለመጫወት ይግቡ።|እንቋዕ ብደሓን መጻእኩም! ንምጽዋት እተዉ።
+CREATE ACCOUNT|መለያ ክፈት|ሕሳብ ክፈት
+Already have an account?|መለያ አለዎት?|ሕሳብ ኣለካ ዶ?
+New here?|አዲስ ነዎት?|ሓድሽ ዲኻ?
+Create an account|መለያ ይክፈቱ|ሕሳብ ክፈት
+Cannot reach the server. Check your connection.|አገልጋዩን ማግኘት አልተቻለም። ኢንተርኔትዎን ያረጋግጡ።|ምስ ሰርቨር ክራኸብ ኣይከኣለን። ኢንተርነትካ ኣረጋግጽ።
+Something went wrong. Try again.|ችግር ተፈጥሯል። እንደገና ይሞክሩ።|ጸገም ኣጋጢሙ። እንደገና ፈትን።
+Username: 3-16 letters, numbers or underscores.|የተጠቃሚ ስም፡ 3-16 ፊደሎች፣ ቁጥሮች ወይም _|ስም ተጠቃሚ፦ 3-16 ፊደላት፣ ቁጽርታት ወይ _
+Username must be 3-16 letters, numbers or underscores.|የተጠቃሚ ስም 3-16 ፊደሎች፣ ቁጥሮች ወይም _ መሆን አለበት።|ስም ተጠቃሚ 3-16 ፊደላት፣ ቁጽርታት ወይ _ ክኸውን ኣለዎ።
+Password must be at least 6 characters.|የይለፍ ቃል ቢያንስ 6 ቁምፊ መሆን አለበት።|ቃል ምስጢር እንተወሓደ 6 ፊደላት ክኸውን ኣለዎ።
+Passwords do not match.|የይለፍ ቃሎቹ አይመሳሰሉም።|ቃላት ምስጢር ኣይመሳሰሉን።
+Enter your password.|የይለፍ ቃልዎን ያስገቡ።|ቃል ምስጢርካ ኣእቱ።
+Log out of {}?|ከ{} ይውጡ?|ካብ {} ክትወጽእ ትደሊ ዶ?
+Your session expired. Please log in again.|ጊዜው አልፏል። እንደገና ይግቡ።|ግዜኻ ሓሊፉ። እንደገና እቶ።
+Number copied.|ቁጥሩ ተቀድቷል።|ቁጽሪ ተቐዲሑ።
+Please choose a picture.|እባክዎ ፎቶ ይምረጡ።|በጃኻ ስእሊ ምረጽ።
+That picture is too large. Try a smaller screenshot.|ፎቶው በጣም ትልቅ ነው። ያነሰ ፎቶ ይሞክሩ።|እቲ ስእሊ ኣዝዩ ዓቢ እዩ። ዝነኣሰ ፈትን።
+Receipt attached ✓|ደረሰኝ ተያይዟል ✓|ቅብሊት ተተሓሒዙ ✓
+Could not read that picture.|ፎቶውን ማንበብ አልተቻለም።|ነቲ ስእሊ ምንባብ ኣይተኻእለን።
+Minimum deposit is 20 ETB.|ዝቅተኛው ማስገቢያ 20 ብር ነው።|ዝተሓተ መእተዊ 20 ብር እዩ።
+Enter the Ref No or attach the receipt.|ማጣቀሻ ቁጥር ያስገቡ ወይም ደረሰኝ ያያይዙ።|መወከሲ ቁጽሪ ኣእቱ ወይ ቅብሊት ኣተሓሕዝ።
+Enter the Ref No or attach the receipt screenshot.|ማጣቀሻ ቁጥር ያስገቡ ወይም የደረሰኝ ፎቶ ያያይዙ።|መወከሲ ቁጽሪ ኣእቱ ወይ ስእሊ ቅብሊት ኣተሓሕዝ።
+Deposit submitted. Your balance updates once it is confirmed.|ማስገቢያው ተልኳል። ሲረጋገጥ ሂሳብዎ ይዘምናል።|መእተዊ ተላኢኹ። ምስ ተረጋገጸ ሕሳብካ ይሕደስ።
+Enter the amount.|መጠኑን ያስገቡ።|መጠን ኣእቱ።
+Enter the account number.|የሂሳብ ቁጥሩን ያስገቡ።|ቁጽሪ ሕሳብ ኣእቱ።
+Withdrawal requested. It will be paid out once an admin processes it.|ማውጫ ተጠይቋል። አስተዳዳሪ ሲያጸድቀው ይከፈላል።|መውጽኢ ተሓቲቱ። ኣመሓዳሪ ምስ ኣጽደቖ ይኽፈል።
+You were removed from the room.|ከክፍሉ ተወግደዋል።|ካብቲ ክፍሊ ወጺእኻ ኣለኻ።
+You were logged out.|ወጥተዋል።|ካብ ሕሳብካ ወጺእኻ።
+Playing {}|በመጫወት ላይ {}|ይጻወቱ ኣለዉ {}
+Starts in {}s|በ{} ሰከንድ ይጀምራል|ድሕሪ {} ካልኢት ይጅምር
+{} taken|{} ተይዘዋል|{} ተታሒዞም
+That card is already locked.|ይህ ካርድ ተቆልፏል።|እዚ ካርድ ተዓጽዩ እዩ።
+You can pick up to {} cards.|እስከ {} ካርዶች መምረጥ ይችላሉ።|ክሳብ {} ካርድታት ክትመርጽ ትኽእል።
+Locked: {}. Picked {} more ({}). Press LOCK CARDS to lock them.|የተቆለፉ፡ {}። ተጨማሪ {} ተመርጠዋል ({})። ለመቆለፍ «ካርዶችን ቆልፍ» ይጫኑ።|ዝተዓጽዉ፦ {}። ተወሳኺ {} ተመሪጾም ({})። ንምዕጻው «ካርድታት ዕጸው» ጠውቕ።
+Picked {} more ({}). Press LOCK CARDS to lock them.|{} ተመርጠዋል ({})። ለመቆለፍ «ካርዶችን ቆልፍ» ይጫኑ።|{} ተመሪጾም ({})። ንምዕጻው «ካርድታት ዕጸው» ጠውቕ።
+Locked: {}. You can still tap more numbers to add cards before the game starts.|የተቆለፉ፡ {}። ጨዋታው ከመጀመሩ በፊት ተጨማሪ ካርድ መምረጥ ይችላሉ።|ዝተዓጽዉ፦ {}። ጸወታ ቅድሚ ምጅማሩ ተወሳኺ ካርድ ክትመርጽ ትኽእል።
+Tap a number to pick a card, then press LOCK CARDS.|ካርድ ለመምረጥ ቁጥር ይንኩ፣ ከዚያ «ካርዶችን ቆልፍ» ይጫኑ።|ካርድ ንምምራጽ ቁጽሪ ጠውቕ፣ ድሕሪኡ «ካርድታት ዕጸው» ጠውቕ።
+Cancel this card|ይህን ካርድ ሰርዝ|ነዚ ካርድ ሰርዝ
+A card you picked was just taken.|የመረጡት ካርድ ተይዟል።|ዝመረጽካዮ ካርድ ተታሒዙ።
+Pick at least one card first.|መጀመሪያ ቢያንስ አንድ ካርድ ይምረጡ።|መጀመርታ እንተወሓደ ሓደ ካርድ ምረጽ።
+{} card locked. Pick more to add, or wait for the game.|{} ካርድ ተቆልፏል። ይጨምሩ ወይም ጨዋታውን ይጠብቁ።|{} ካርድ ተዓጽዩ። ወስኽ ወይ ጸወታ ተጸበ።
+{} cards locked. Pick more to add, or wait for the game.|{} ካርዶች ተቆልፈዋል። ይጨምሩ ወይም ጨዋታውን ይጠብቁ።|{} ካርድታት ተዓጽዮም። ወስኽ ወይ ጸወታ ተጸበ።
+All 75 numbers were called. No winner this round.|75ቱም ቁጥሮች ተጠርተዋል። በዚህ ዙር አሸናፊ የለም።|ኩሎም 75 ቁጽርታት ተጸዊዖም። ኣብዚ ዙር ተዓዋቲ የለን።
+Too many attempts. Try again later.|ብዙ ሙከራ ተደርጓል። ቆይተው ይሞክሩ።|ብዙሕ ፈተነ ተገይሩ። ድሕሪ ግዜ ፈትን።
+Too many requests. Try again later.|ብዙ ጥያቄ ተልኳል። ቆይተው ይሞክሩ።|ብዙሕ ሕቶ ተላኢኹ። ድሕሪ ግዜ ፈትን።
+Too many failed attempts. Try again in 15 minutes.|ብዙ ያልተሳኩ ሙከራዎች። ከ15 ደቂቃ በኋላ ይሞክሩ።|ብዙሕ ዘይተዓወተ ፈተነ። ድሕሪ 15 ደቓይቕ ፈትን።
+That username is already taken.|ይህ የተጠቃሚ ስም ተይዟል።|እዚ ስም ተታሒዙ እዩ።
+Wrong username or password.|የተሳሳተ ስም ወይም የይለፍ ቃል።|ጌጋ ስም ወይ ቃል ምስጢር።
+This account has been banned.|ይህ መለያ ታግዷል።|እዚ ሕሳብ ተኸልኪሉ እዩ።
+Not logged in.|አልገቡም።|ኣይኣተኻን።
+Not enough players! Your stake was returned. Starting over.|በቂ ተጫዋች የለም! ገንዘብዎ ተመልሷል። እንደገና ይጀምራል።|እኹል ተጻወትቲ የለን! ገንዘብካ ተመሊሱ። እንደገና ይጅምር።
+A game is already running. You will join the next round.|ጨዋታ ተጀምሯል። በቀጣዩ ዙር ይገባሉ።|ጸወታ ተጀሚሩ። ኣብ ዝቕጽል ዙር ትኣትው።
+One of those cards was just taken. Pick again.|ከካርዶቹ አንዱ ተይዟል። እንደገና ይምረጡ።|ካብቶም ካርድታት ሓደ ተታሒዙ። እንደገና ምረጽ።
+Not enough balance. {} card(s) cost {} ETB. Deposit first.|በቂ ሂሳብ የለም። {} ካርድ {} ብር ነው። መጀመሪያ ገንዘብ ያስገቡ።|እኹል ሕሳብ የለን። {} ካርድ {} ብር እዩ። መጀመርታ ገንዘብ ኣእቱ።
+Not enough balance.|በቂ ሂሳብ የለም።|እኹል ሕሳብ የለን።
+Not a bingo yet. Check that your squares are called and marked.|ገና ቢንጎ አይደለም። ሳጥኖቹ መጠራታቸውንና ምልክት መደረጋቸውን ያረጋግጡ።|ገና ቢንጎ ኣይኮነን። እቶም ሳጹናት ከም ዝተጸውዑን ምልክት ከም ዝተገብረሎምን ኣረጋግጽ።
+Enter a whole amount from {} to {} ETB.|ከ{} እስከ {} ብር ሙሉ ቁጥር ያስገቡ።|ካብ {} ክሳብ {} ብር ምሉእ ቁጽሪ ኣእቱ።
+Enter a whole amount from 1 to {}.|ከ1 እስከ {} ሙሉ ቁጥር ያስገቡ።|ካብ 1 ክሳብ {} ምሉእ ቁጽሪ ኣእቱ።
+The receipt picture could not be used. Try another screenshot.|የደረሰኙ ፎቶ አልሰራም። ሌላ ይሞክሩ።|ስእሊ ቅብሊት ኣይሰርሐን። ካልእ ፈትን።
+You already have pending deposits. Wait for them to be confirmed.|ያልተረጋገጠ ማስገቢያ አለዎት። ይጠብቁ።|ዘይተረጋገጸ መእተዊ ኣለካ። ተጸበ።
+You already have pending withdrawals. Wait for them to be processed.|ያልተከፈለ ማውጫ አለዎት። ይጠብቁ።|ዘይተኸፍለ መውጽኢ ኣለካ። ተጸበ።
+{} ETB|{} ብር|{} ብር`.split('\n').map(l => l.split('|'));
+
+let lang = +localStorage.getItem('bingo_lang') || 0;   // 0 English, 1 Amharic, 2 Tigrinya
+const exact = new Map(WORDS.map(w => [w[0], w]));
+const templates = WORDS.filter(w => w[0].includes('{}')).map(w => ({ w,
+  re: new RegExp('^' + w[0].replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\}/g, '(.+?)') + '$') }));
+function tr(text) {
+  const key = text.trim();
+  if (!lang || !key) return text;
+  let out = exact.has(key) ? exact.get(key)[lang] : null;
+  if (!out) for (const t of templates) {
+    const m = key.match(t.re);
+    if (m) { let i = 1; out = t.w[lang].replace(/\{\}/g, () => tr(m[i++])); break; }
+  }
+  if (!out && key.includes(' or ')) out = key.split(' or ').map(tr).join(lang === 1 ? ' ወይም ' : ' ወይ ');
+  return out ? text.replace(key, () => out) : text;
+}
+// keeps the English original of each piece of text, so switching back and forth is safe
+function put(node, prop) {
+  const store = node._i18n || (node._i18n = {}), s = store[prop] || (store[prop] = {});
+  if (node[prop] !== s.out) s.en = node[prop];
+  s.out = tr(s.en);
+  if (node[prop] !== s.out) node[prop] = s.out;
+}
+function translate(node) {
+  const el = node.nodeType === 1 ? node : node.parentElement;
+  if (!el || el.closest('script,style,select,#who,#announcement')) return;   // names and admin's own text stay as typed
+  if (node.nodeType === 3) return put(node, 'nodeValue');
+  if (node.placeholder) put(node, 'placeholder');
+  node.childNodes.forEach(translate);
+}
+function setLang(v) {
+  lang = +v; localStorage.setItem('bingo_lang', v);
+  document.querySelectorAll('.lang').forEach(s => s.value = v);
+  translate(document.body);
+}
+const askEnglish = window.confirm.bind(window);
+window.confirm = msg => askEnglish(tr(msg));
+new MutationObserver(list => list.forEach(m => m.type === 'childList' ? m.addedNodes.forEach(translate) : translate(m.target)))
+  .observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['placeholder'] });
+setLang(lang);
 </script>
 </body>
 </html>
