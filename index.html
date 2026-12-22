@@ -577,6 +577,7 @@ function leavePickerRoom() {
 }
 
 socket.on('roomJoined', d => {
+  setRules(d);
   currentStakeRoom = d.room.id; maxCards = d.maxCards || 4;
   called.clear(); marks.clear(); d.called.forEach(n => called.add(n));
   isPlaying = d.room.phase === 'PLAYING';
@@ -698,6 +699,7 @@ function backFromGame() { switchScreen('screen-picker'); updateLobbyBtn(); }
 
 // ---------- game ----------
 socket.on('gameStarted', d => {
+  setRules(d);
   called.clear(); marks.clear(); isPlaying = true;
   $('g-no').textContent = d.game; $('g-players').textContent = d.players;
   if (locked) goToGame();
@@ -727,18 +729,20 @@ socket.on('newRound', () => {
 
 // ---------- cards ----------
 const LETTERS = ['B', 'I', 'N', 'G', 'O'];
-const LINES = (() => {
-  const L = [], idx = [0, 1, 2, 3, 4];
-  idx.forEach(r => L.push(idx.map(c => [c, r])));
-  idx.forEach(c => L.push(idx.map(r => [c, r])));
-  L.push(idx.map(i => [i, i])); L.push(idx.map(i => [i, 4 - i]));
-  L.push([[0, 0], [4, 0], [0, 4], [4, 4]]);
-  return L;
-})();
-const cardHas = (card, n) => !!card && card.some(col => col.includes(n));
-// numbers still missing on the card's best line (0 = every number of some line has been called)
+const LINES = [];   // winning shapes, sent by the server
+function setRules(d) {
+  if (!d.lines) return;
+  LINES.splice(0, LINES.length, ...d.lines);
+  let el = document.getElementById('rule-text');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'rule-text';
+    el.style.cssText = 'position:fixed;left:50%;bottom:4px;transform:translateX(-50%);background:#000c;color:#fff;padding:3px 10px;border-radius:12px;font-size:12px;z-index:5;pointer-events:none;max-width:94%;text-align:center;';
+    document.body.appendChild(el);
+  }
+  el.textContent = 'Win: ' + d.names.join(' or ');
+}
 function missingCount(card, nums) {
-  let best = 5;
+  let best = 25;
   for (const line of LINES) {
     let miss = 0;
     for (const [c, r] of line) { const v = card[c][r]; if (v !== 'FREE' && !nums.has(v)) miss++; }
