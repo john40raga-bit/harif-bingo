@@ -159,6 +159,13 @@
         </div>
         <div class="msg" id="set-msg"></div>
       </div>
+      <div class="card">
+        <h3>🎯 Winning patterns (easy → hard)</h3>
+        <div class="hint">Completing any ticked pattern wins. Changes apply from the next round.</div>
+        <div id="pat-list" style="margin:10px 0;"></div>
+        <button class="btn" onclick="savePatterns()">SAVE PATTERNS</button>
+        <div class="msg" id="pat-msg"></div>
+      </div>
     </div>
 
     <!-- HISTORY -->
@@ -275,7 +282,7 @@ function openTab(name) {
   if (name === 'accounts') loadUsers();
   if (name === 'payments') { loadPayments(); timers.push(setInterval(loadPayments, 5000)); }
   if (name === 'announce') buildAnnounce();
-  if (name === 'settings') loadSettings();
+  if (name === 'settings') { loadSettings(); loadPatterns(); }
   if (name === 'history') loadHistory();
 }
 $('tabs').addEventListener('click', e => { if (e.target.dataset.tab) openTab(e.target.dataset.tab); });
@@ -440,6 +447,24 @@ const LABELS = {
   MAX_CARDS: ['Max cards per player', 'Applies to players who join a room from now on.'],
   HOUSE_PERCENT: ['House share (%)', 'The house keeps this % of each round\'s pot; the winner gets the rest. Applies to the next payout.']
 };
+async function loadPatterns() {
+  try {
+    const list = await api('GET', '/api/admin/patterns');
+    $('pat-list').innerHTML = list.map(p => {
+      const set = new Set(p.shape.map(([c, r]) => r * 5 + c));
+      const dots = Array.from({ length: 25 }, (_, i) => `<i style="width:11px;height:11px;border-radius:2px;background:${set.has(i) ? '#16a34a' : '#8884'}"></i>`).join('');
+      return `<label style="display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #8883;">
+        <input type="checkbox" class="pat" value="${p.id}" ${p.on ? 'checked' : ''} style="width:auto;">
+        <span style="display:grid;grid-template-columns:repeat(5,11px);gap:2px;">${dots}</span>
+        <span>${esc(p.name)}<div class="hint">about ${p.balls} balls${p.ways > 1 ? ' · several positions count (one shown)' : ''}</div></span></label>`;
+    }).join('');
+  } catch (e) { setMsg('pat-msg', e.message, false); }
+}
+async function savePatterns() {
+  const ids = [...document.querySelectorAll('.pat:checked')].map(x => x.value);
+  try { await api('POST', '/api/admin/patterns', { ids }); setMsg('pat-msg', 'Saved.', true); }
+  catch (e) { setMsg('pat-msg', e.message, false); }
+}
 async function loadSettings() {
   try {
     settingsMeta = await api('GET', '/api/admin/settings');
