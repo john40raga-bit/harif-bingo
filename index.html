@@ -168,7 +168,7 @@
     <div class="top-right">
       <div class="tb-card" id="admin-link" style="display:none;" onclick="location.href='/admin'"><small>Admin</small><b>PANEL</b></div>
       <div class="tb-card" onclick="logout()"><small>Account</small><b id="who">--</b></div>
-      <button class="help-btn" onclick="document.getElementById('bingo-help-modal').style.display='flex'">? HELP</button>
+      <button class="help-btn" onclick="openRules()">? HELP</button>
     </div>
   </div>
 
@@ -209,7 +209,7 @@
   <div class="top-row" style="display:flex; gap:8px; margin-bottom:10px;">
     <button class="main-btn" style="background:#232a5a; color:#fff; margin:0; padding:10px; font-size:14px; width:auto;" onclick="backFromGame()">&larr; Back</button>
     <div style="flex:1; text-align:center; align-self:center; color:#7f8bd0; font-size:13px;" id="g-room">--</div>
-    <button class="main-btn" style="background:#232a5a; color:#fff; margin:0; padding:10px; font-size:14px; width:auto;" onclick="document.getElementById('bingo-help-modal').style.display='flex'">Rules</button>
+    <button class="main-btn" style="background:#232a5a; color:#fff; margin:0; padding:10px; font-size:14px; width:auto;" onclick="openRules()">Rules</button>
   </div>
   <div class="g-stats">
     <div class="g-stat" onclick="openWallet()"><span>Wallet <i class="eye" onclick="toggleEye(event)" style="font-style:normal;">👁</i></span><b class="bal" style="font-size:15px; color:var(--gold);">0 ETB</b></div>
@@ -229,21 +229,14 @@
 
   <div id="play-panel">
     <div id="cards-list"></div>
-    <div class="toggle-row"><span>Auto-Mark</span><label class="switch"><input type="checkbox" id="toggle-automark" onchange="autoMarkEnabled=this.checked"><span class="slider"></span></label></div>
-    <div class="toggle-row"><span>Auto-Call BINGO!</span><label class="switch"><input type="checkbox" id="toggle-autobingo" onchange="autoBingoEnabled=this.checked"><span class="slider"></span></label></div>
+    <div class="toggle-row"><span>Auto-Mark</span><label class="switch"><input type="checkbox" id="toggle-automark" onchange="setAutoMark(this.checked)"><span class="slider"></span></label></div>
   </div>
 </div>
 
 <div id="bingo-help-modal" class="modal">
   <div class="modal-content" style="max-width:350px;">
-    <h2 style="color:var(--accent); margin:0 0 15px 0;">BINGO PATTERNS</h2>
-    <p style="font-size:13px; color:gray;">Match any of these lines to win!</p>
-    <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:15px; margin-bottom:20px;">
-      <div style="text-align:center;"><div class="mini-grid" id="pat-row"></div><span style="font-size:11px;">Row</span></div>
-      <div style="text-align:center;"><div class="mini-grid" id="pat-col"></div><span style="font-size:11px;">Column</span></div>
-      <div style="text-align:center;"><div class="mini-grid" id="pat-diag"></div><span style="font-size:11px;">Diagonal</span></div>
-      <div style="text-align:center;"><div class="mini-grid" id="pat-corn"></div><span style="font-size:11px;">4 Corners</span></div>
-    </div>
+    <h2 style="color:var(--accent); margin:0 0 15px 0;">HOW TO WIN</h2>
+    <div id="rules-list"></div>
     <button class="main-btn" style="background:#555; color:white;" onclick="closeModal('bingo-help-modal')">CLOSE RULES</button>
   </div>
 </div>
@@ -304,7 +297,16 @@
 
 <script>
 const socket = io({ autoConnect: false });   // connects after login
-let autoMarkEnabled = false, autoBingoEnabled = false;
+let autoMarkEnabled = localStorage.getItem('bingo_automark') === '1';
+function setAutoMark(on) {
+  autoMarkEnabled = on; localStorage.setItem('bingo_automark', on ? '1' : '0');
+  if (on) renderMyCards();
+}
+// marks every called number on my cards, including ones called before the switch was turned on
+function autoMark() {
+  if (!autoMarkEnabled) return;
+  myCardIds.forEach(id => cards[id] && cards[id].flat().forEach(v => { if (called.has(v)) marks.add(v); }));
+}
 
 let authToken = localStorage.getItem('bingo_token') || '';
 let myName = '';
@@ -710,12 +712,13 @@ socket.on('ball', d => {
   $('g-no').textContent = d.gameNo; $('g-players').textContent = d.players;
   updateCalledUI();
   if (!locked) return;
-  if (autoMarkEnabled && myCardIds.some(id => cardHas(cards[id], d.ball))) { marks.add(d.ball); haptic(); }
+  if (autoMarkEnabled && myCardIds.some(id => cards[id] && cards[id].flat().includes(d.ball))) haptic();
   renderMyCards();                       // re-sorts: the card closest to BINGO moves to the top
-  if (autoBingoEnabled) { const w = winningCardId(); if (w) claimBingo(w); }
 });
 
-socket.on('newRound', () => {
+socket.on('rules', setRules);
+socket.on('newRound', d => {
+  setRules(d);
   if (!currentStakeRoom) return;
   locked = false; isPlaying = false; called.clear(); marks.clear(); selId = null; chosen = []; myCardIds = [];
   $('lock-btn').style.display = 'block'; $('lock-btn').textContent = 'LOCK CARDS'; $('lock-btn').disabled = false; $('lock-btn').style.background = 'var(--accent)';
@@ -730,8 +733,34 @@ socket.on('newRound', () => {
 // ---------- cards ----------
 const LETTERS = ['B', 'I', 'N', 'G', 'O'];
 const LINES = [];   // winning shapes, sent by the server
+function openRules() {
+  $('bingo-help-modal').style.display = 'flex';
+  if (!currentStakeRoom) socket.emit('getRules', setRules);   // outside a room, ask for the latest
+}
+function drawRules(patterns) {
+  const list = $('rules-list'); list.innerHTML = '';
+  const add = (parent, tag, css, text) => {
+    const e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text;
+    parent.appendChild(e); return e;
+  };
+  add(list, 'p', 'font-size:13px;color:gray;', patterns.length > 1 ? 'Complete any one of these to win.' : 'Complete this pattern to win.');
+  patterns.forEach(p => {
+    add(list, 'h3', 'font-size:15px;margin:12px 0 8px;', p.name);
+    const row = add(list, 'div', 'display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-bottom:14px;');
+    p.examples.forEach(shape => {
+      const grid = add(row, 'div', ''); grid.className = 'mini-grid';
+      const on = new Set(shape.map(([c, r]) => r * 5 + c));
+      for (let i = 0; i < 25; i++) {
+        const cell = add(grid, 'div', 'font-size:8px;color:#000;', i === 12 ? '★' : '');
+        cell.className = 'mini-cell' + (on.has(i) ? ' win' : '');
+      }
+    });
+    if (p.ways > p.examples.length) add(list, 'div', 'font-size:11px;color:gray;margin-bottom:8px;', 'These are examples. Any of ' + p.ways + ' combinations counts.');
+  });
+}
 function setRules(d) {
   if (!d.lines) return;
+  drawRules(d.patterns);
   LINES.splice(0, LINES.length, ...d.lines);
   let el = document.getElementById('rule-text');
   if (!el) {
@@ -760,6 +789,7 @@ function hitCount(card, nums) {
 
 // all of my cards on the calling page, closest-to-bingo first
 function renderMyCards() {
+  autoMark();
   const wrap = $('cards-list'); wrap.innerHTML = '';
   wrap.className = myCardIds.length > 1 ? 'multi' : '';
   const order = myCardIds.map((id, i) => ({
@@ -832,14 +862,6 @@ function updateCalledUI() {
   $('g-called-count').textContent = list.length + '/75';
 }
 
-// true when any of my cards has a full pattern of marked squares
-function winningCardId() {
-  const set = new Set(marks); set.add('FREE');
-  return myCardIds.find(id => {
-    const d = cards[id]; if (!d) return false;
-    return LINES.some(line => line.every(([c, r]) => set.has((c === 2 && r === 2) ? 'FREE' : d[c][r])));
-  });
-}
 // say BINGO on one specific card
 function claimBingo(cardId) { socket.emit('claimBingo', { cardId, marks: Array.from(marks) }); }
 
@@ -869,18 +891,7 @@ socket.on('winner', d => {
 socket.on('noWinner', () => showAlert('All 75 numbers were called. No winner this round.'));
 socket.on('notice', showAlert);
 
-function drawMiniPatterns() {
-  const render = (id, arr) => {
-    const el = $(id);
-    for (let i = 0; i < 25; i++) {
-      const d = document.createElement('div'); d.className = 'mini-cell' + (arr.includes(i) ? ' win' : '');
-      if (i === 12) { d.textContent = '★'; d.style.fontSize = '8px'; }
-      el.appendChild(d);
-    }
-  };
-  render('pat-row', [10,11,12,13,14]); render('pat-col', [2,7,12,17,22]); render('pat-diag', [0,6,12,18,24]); render('pat-corn', [0,4,20,24]);
-}
-drawMiniPatterns();
+$('toggle-automark').checked = autoMarkEnabled;
 </script>
 </body>
 </html>
