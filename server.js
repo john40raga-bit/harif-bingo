@@ -299,7 +299,15 @@ const activePatterns = () => {
   const ids = adminData.settings.PATTERNS || ['line', 'corners'];
   return PATTERNS.filter(p => ids.includes(p.id));
 };
-const rulesNow = () => { const a = activePatterns(); return { names: a.map(p => p.name), lines: a.flatMap(p => p.shapes) }; };
+// which shapes to draw in the rules window when a pattern has many (indexes into its shapes)
+const EXAMPLES = { line: [2, 7, 10], twolines: [0, 25, 65], stamp: [0, 1, 2, 3] };
+const rulesNow = () => {
+  const a = activePatterns();
+  return {
+    names: a.map(p => p.name), lines: a.flatMap(p => p.shapes),
+    patterns: a.map(p => ({ name: p.name, ways: p.shapes.length, examples: (EXAMPLES[p.id] || [0]).map(i => p.shapes[i]) }))
+  };
+};
 
 // Returns the winning cells ([{r,c}]) or null. Every number must be both
 // called by the server AND marked by the player.
@@ -383,7 +391,7 @@ function resetRoom(room) {
     if (!p.socketId) room.players.delete(pid);
     else { p.cardIds = []; p.paid = 0; }
   }
-  io.to(channel(room.id)).emit('newRound', { game: room.game, timer: room.timer });
+  io.to(channel(room.id)).emit('newRound', { game: room.game, timer: room.timer, ...rulesNow() });
 }
 
 function startGame(room) {
@@ -501,6 +509,8 @@ io.on('connection', socket => {
       ...(room.phase === 'JOINING' ? rulesNow() : room.rules)
     });
   });
+
+  socket.on('getRules', reply => { if (typeof reply === 'function') reply(rulesNow()); });
 
   socket.on('previewCard', id => {
     id = Number(id);
@@ -904,6 +914,8 @@ app.post('/api/admin/patterns', requireAdmin, (req, res) => {
   if (!ids.length) return res.status(400).json({ error: 'Choose at least one pattern.' });
   adminData.settings = { ...adminData.settings, PATTERNS: ids };
   saveDb();
+  // players waiting for the next round see the new rules straight away
+  Object.values(rooms).filter(r => r.phase === 'JOINING').forEach(r => io.to(channel(r.id)).emit('rules', rulesNow()));
   res.json({ ok: true });
 });
 
