@@ -256,25 +256,58 @@ function makeCard() {
 const cards = {};
 for (let i = 1; i <= CARD_COUNT; i++) cards[i] = makeCard();
 
+// ---------- Winning patterns ----------
+// cells are [col, row]; a pattern is won by completing ANY one of its shapes
+const I = [0, 1, 2, 3, 4];
+const shape = f => I.flatMap(c => I.filter(r => f(c, r)).map(r => [c, r]));
+const ROWS_ = I.map(n => shape((c, r) => r === n)), COLS_ = I.map(n => shape((c, r) => c === n));
+const DIAGS = [shape((c, r) => c === r), shape((c, r) => c + r === 4)];
+const LINES_ = [...ROWS_, ...COLS_, ...DIAGS];
+const edge = n => n === 0 || n === 4;
+const one = f => [shape(f)];
+const PATTERNS = [
+  ['line', 'Any line', LINES_],
+  ['stamp', 'Postage stamp (any corner)', [[0, 0], [3, 0], [0, 3], [3, 3]].map(([x, y]) => shape((c, r) => c >= x && c < x + 2 && r >= y && r < y + 2))],
+  ['corners', 'Four corners', one((c, r) => edge(c) && edge(r))],
+  ['diamond', 'Small diamond', one((c, r) => Math.abs(c - 2) + Math.abs(r - 2) === 1)],
+  ['twolines', 'Any two lines', LINES_.flatMap((a, i) => LINES_.slice(i + 1).map(b => [...a, ...b]))],
+  ['plus', 'Plus sign', one((c, r) => c === 2 || r === 2)],
+  ['ring', 'Small square', one((c, r) => Math.max(Math.abs(c - 2), Math.abs(r - 2)) === 1)],
+  ['x', 'Letter X', one((c, r) => c === r || c + r === 4)],
+  ['t', 'Letter T', one((c, r) => r === 0 || c === 2)],
+  ['l', 'Letter L', one((c, r) => c === 0 || r === 4)],
+  ['bigdiamond', 'Big diamond', one((c, r) => Math.abs(c - 2) + Math.abs(r - 2) === 2)],
+  ['h', 'Letter H', one((c, r) => edge(c) || r === 2)],
+  ['u', 'Letter U', one((c, r) => edge(c) || r === 4)],
+  ['z', 'Letter Z', one((c, r) => edge(r) || c + r === 4)],
+  ['frame', 'Picture frame', one((c, r) => edge(c) || edge(r))],
+  ['checker', 'Checkerboard', one((c, r) => (c + r) % 2 === 0)],
+  ['blackout', 'Blackout (full card)', one(() => true)]
+].map(([id, name, shapes]) => ({ id, name, shapes }));
+
+// difficulty = average number of balls one card needs, measured by trial games
+for (let g = 0; g < 400; g++) {
+  const at = I.map(() => shuffle(Array.from({ length: 15 }, (_, i) => i)));
+  const order = shuffle(Array.from({ length: 75 }, (_, i) => i));
+  const pos = []; order.forEach((n, i) => { pos[n] = i + 1; });
+  const when = ([c, r]) => (c === 2 && r === 2) ? 0 : pos[c * 15 + at[c][r]];
+  for (const p of PATTERNS) p.balls = (p.balls || 0) + Math.min(...p.shapes.map(sh => Math.max(...sh.map(when)))) / 400;
+}
+PATTERNS.sort((a, b) => a.balls - b.balls);
+
+const activePatterns = () => {
+  const ids = adminData.settings.PATTERNS || ['line', 'corners'];
+  return PATTERNS.filter(p => ids.includes(p.id));
+};
+const rulesNow = () => { const a = activePatterns(); return { names: a.map(p => p.name), lines: a.flatMap(p => p.shapes) }; };
+
 // Returns the winning cells ([{r,c}]) or null. Every number must be both
 // called by the server AND marked by the player.
-function findWinningPattern(card, called, marks) {
-  const calledSet = new Set(called);
-  const markSet = new Set(marks);
-  const hit = (c, r) => {
-    const v = card[c][r];
-    return v === 'FREE' || (calledSet.has(v) && markSet.has(v));
-  };
-  const idx = [0, 1, 2, 3, 4];
-
-  for (const r of idx) if (idx.every(c => hit(c, r))) return idx.map(c => ({ r, c }));
-  for (const c of idx) if (idx.every(r => hit(c, r))) return idx.map(r => ({ r, c }));
-  if (idx.every(i => hit(i, i))) return idx.map(i => ({ r: i, c: i }));
-  if (idx.every(i => hit(i, 4 - i))) return idx.map(i => ({ r: 4 - i, c: i }));
-  if (hit(0, 0) && hit(4, 0) && hit(0, 4) && hit(4, 4)) {
-    return [{ r: 0, c: 0 }, { r: 0, c: 4 }, { r: 4, c: 0 }, { r: 4, c: 4 }];
-  }
-  return null;
+function findWinningPattern(card, called, marks, lines) {
+  const calledSet = new Set(called), markSet = new Set(marks);
+  const hit = ([c, r]) => card[c][r] === 'FREE' || (calledSet.has(card[c][r]) && markSet.has(card[c][r]));
+  const win = lines.find(sh => sh.every(hit));
+  return win ? win.map(([c, r]) => ({ r, c })) : null;
 }
 
 function cleanName(raw) {
@@ -355,10 +388,11 @@ function resetRoom(room) {
 
 function startGame(room) {
   room.phase = 'PLAYING';
+  room.rules = rulesNow();           // fixed for the whole round
   room.game++;
   room.called = [];
   room.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
-  io.to(channel(room.id)).emit('gameStarted', { game: room.game, players: readyPlayers(room).length });
+  io.to(channel(room.id)).emit('gameStarted', { game: room.game, players: readyPlayers(room).length, ...room.rules });
 
   room.callTimer = setInterval(() => {
     if (room.pool.length === 0) {
@@ -463,7 +497,8 @@ io.on('connection', socket => {
       cardIds: p.cardIds,
       cards: Object.fromEntries(p.cardIds.map(id => [id, cards[id]])),
       cardCount: CARD_COUNT,
-      maxCards: S.MAX_CARDS
+      maxCards: S.MAX_CARDS,
+      ...(room.phase === 'JOINING' ? rulesNow() : room.rules)
     });
   });
 
@@ -517,7 +552,7 @@ io.on('connection', socket => {
 
     let winId = null, pattern = null;
     for (const id of toCheck) {
-      pattern = findWinningPattern(cards[id], room.called, marks.map(Number));
+      pattern = findWinningPattern(cards[id], room.called, marks.map(Number), room.rules.lines);
       if (pattern) { winId = id; break; }
     }
     const card = winId && cards[winId];
@@ -565,13 +600,13 @@ io.on('connection', socket => {
 // Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Render > Environment.
 const TG_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const TG_CHAT = (process.env.TELEGRAM_CHAT_ID || '').trim();
-async function telegram(method, body) {
+async function telegram(method, body, wait = 15000) {
   const json = !(body instanceof FormData);
   const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, {
     method: 'POST',
     headers: json ? { 'Content-Type': 'application/json' } : undefined,
     body: json ? JSON.stringify(body) : body,
-    signal: AbortSignal.timeout(15000)
+    signal: AbortSignal.timeout(wait)
   });
   const data = await r.json();
   if (!data.ok) throw new Error(data.description || 'Telegram error');
@@ -589,11 +624,17 @@ async function notifyTelegram(t, photo) {
     t.account ? `Account: ${t.account}` : null,
     `Request ID: ${t.id}`
   ].filter(Boolean).join('\n');
+  const reply_markup = { inline_keyboard: [[
+    { text: '✅ Approve', callback_data: 'approve:' + t.id },
+    { text: '❌ Dismiss', callback_data: 'reject:' + t.id }
+  ]] };
   try {
-    if (!photo) { await telegram('sendMessage', { chat_id: TG_CHAT, text }); return null; }
+    if (!photo) { await telegram('sendMessage', { chat_id: TG_CHAT, text, reply_markup }); return null; }
+
     const form = new FormData();
     form.append('chat_id', TG_CHAT);
     form.append('caption', text);
+    form.append('reply_markup', JSON.stringify(reply_markup));
     form.append('photo', new Blob([photo], { type: 'image/jpeg' }), `${t.id}.jpg`);
     const sent = await telegram('sendPhoto', form);
     return sent.photo[sent.photo.length - 1].file_id;   // largest size
@@ -805,23 +846,65 @@ app.get('/api/admin/receipt/:id', requireAdmin, async (req, res) => {
     res.type('image/jpeg').send(image);
   } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
 });
-app.post('/api/admin/payments/resolve', requireAdmin, (req, res) => {
-  const t = db.tx.find(x => x.id === (req.body && req.body.id) && (x.type === 'deposit' || x.type === 'withdraw'));
-  const action = req.body && req.body.action;
-  if (!t || t.status !== 'pending') return res.status(404).json({ error: 'That request is already handled or does not exist.' });
-  if (action !== 'approve' && action !== 'reject') return res.status(400).json({ error: 'Bad action.' });
+function resolvePayment(id, action, by) {
+  const t = db.tx.find(x => x.id === id && (x.type === 'deposit' || x.type === 'withdraw'));
+  if (!t || t.status !== 'pending') return { code: 404, error: 'That request is already handled or does not exist.' };
+  if (action !== 'approve' && action !== 'reject') return { code: 400, error: 'Bad action.' };
   const user = db.users[t.user];
-  if (!user && !(action === 'reject')) return res.status(400).json({ error: 'That account no longer exists. Reject the request.' });
-  if (user) {
-    if (t.type === 'deposit' && action === 'approve') user.balance = (user.balance || 0) + t.amount;
-    if (t.type === 'withdraw' && action === 'reject') user.balance = (user.balance || 0) + t.amount;   // give the held money back
-  }
+  if (!user && action !== 'reject') return { code: 400, error: 'That account no longer exists. Reject the request.' };
+  if (user && (t.type === 'deposit') === (action === 'approve')) user.balance = (user.balance || 0) + t.amount;
   t.status = action === 'approve' ? 'approved' : 'rejected';
-  t.updated = Date.now(); t.by = req.admin.username;
+  t.updated = Date.now(); t.by = by;
   saveDb();
-  const word = t.type === 'deposit' ? 'deposit' : 'withdrawal';
-  notifyWallet(t.user, `Your ${word} of ${t.amount} was ${t.status}.`);
-  res.json({ ok: true, status: t.status });
+  notifyWallet(t.user, `Your ${t.type === 'deposit' ? 'deposit' : 'withdrawal'} of ${t.amount} was ${t.status}.`);
+  return { status: t.status };
+}
+app.post('/api/admin/payments/resolve', requireAdmin, (req, res) => {
+  const r = resolvePayment(req.body && req.body.id, req.body && req.body.action, req.admin.username);
+  if (r.error) return res.status(r.code).json({ error: r.error });
+  res.json({ ok: true, status: r.status });
+});
+
+// Approve / Dismiss buttons pressed in the Telegram group
+async function onButton(q) {
+  if (!q.message || String(q.message.chat.id) !== TG_CHAT) return;
+  const [action, id] = String(q.data).split(':');
+  const who = q.from.username || q.from.first_name;
+  const r = resolvePayment(id, action, 'Telegram: ' + who);
+  const text = r.error || (r.status === 'approved' ? `✅ Approved by ${who}` : `❌ Dismissed by ${who}`);
+  await telegram('answerCallbackQuery', { callback_query_id: q.id, text });
+  if (r.error && r.code !== 404) return;
+  const where = { chat_id: TG_CHAT, message_id: q.message.message_id };
+  await telegram('editMessageReplyMarkup', { ...where, reply_markup: { inline_keyboard: [] } });
+  if (!r.error) await telegram('sendMessage', { chat_id: TG_CHAT, text, reply_parameters: { message_id: where.message_id } });
+}
+async function listenTelegram() {
+  let offset = 0;
+  while (TG_TOKEN && TG_CHAT) {
+    try {
+      const updates = await telegram('getUpdates', { offset, timeout: 30, allowed_updates: ['callback_query'] }, 40000);
+      for (const u of updates) {
+        offset = u.update_id + 1;
+        if (u.callback_query) await onButton(u.callback_query).catch(e => console.error('Telegram button:', e.message));
+      }
+    } catch (e) {
+      console.error('Telegram listen:', e.message);
+      await new Promise(done => setTimeout(done, 5000));
+    }
+  }
+}
+
+// ----- winning patterns -----
+app.get('/api/admin/patterns', requireAdmin, (_req, res) => {
+  const on = new Set(activePatterns().map(p => p.id));
+  res.json(PATTERNS.map(p => ({ id: p.id, name: p.name, balls: Math.round(p.balls), shape: p.shapes[0], ways: p.shapes.length, on: on.has(p.id) })));
+});
+app.post('/api/admin/patterns', requireAdmin, (req, res) => {
+  const ids = [].concat((req.body && req.body.ids) || []).filter(id => PATTERNS.some(p => p.id === id));
+  if (!ids.length) return res.status(400).json({ error: 'Choose at least one pattern.' });
+  adminData.settings = { ...adminData.settings, PATTERNS: ids };
+  saveDb();
+  res.json({ ok: true });
 });
 
 // ----- 1. accounts -----
@@ -928,7 +1011,7 @@ app.post('/api/admin/settings', requireAdmin, (req, res) => {
     next[k] = v;
   }
   Object.assign(S, next);
-  adminData.settings = { ...S };
+  adminData.settings = { ...adminData.settings, ...S };
   saveDb();
   // a lobby already counting down should not wait longer than the new limit
   for (const room of Object.values(rooms)) if (room.phase === 'JOINING') room.timer = Math.min(room.timer, S.JOIN_SECONDS);
@@ -947,6 +1030,7 @@ async function start() {
   applySettings();
   for (const room of Object.values(rooms)) room.timer = S.JOIN_SECONDS;
   ready = true;
+  listenTelegram();
   server.listen(PORT, '0.0.0.0', () => console.log(`Bingo running on port ${PORT}`));
 }
 start().catch(e => { console.error('Could not start:', e.message); process.exit(1); });
