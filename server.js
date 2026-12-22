@@ -561,6 +561,48 @@ io.on('connection', socket => {
   });
 });
 
+// ---------- Telegram ----------
+// Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Render > Environment.
+const TG_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+const TG_CHAT = (process.env.TELEGRAM_CHAT_ID || '').trim();
+async function telegram(method, body) {
+  const json = !(body instanceof FormData);
+  const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: json ? { 'Content-Type': 'application/json' } : undefined,
+    body: json ? JSON.stringify(body) : body,
+    signal: AbortSignal.timeout(15000)
+  });
+  const data = await r.json();
+  if (!data.ok) throw new Error(data.description || 'Telegram error');
+  return data.result;
+}
+// Posts one request to the admin chat. Returns the photo's Telegram file id, if a photo was sent.
+async function notifyTelegram(t, photo) {
+  if (!TG_TOKEN || !TG_CHAT) return null;
+  const user = db.users[t.user];
+  const text = [
+    t.type === 'deposit' ? '🟢 DEPOSIT request' : '🔴 WITHDRAW request',
+    `Name: ${user ? user.username : t.user}`,
+    `Amount: ${t.amount} ETB`,
+    t.ref ? `Ref No: ${t.ref}` : null,
+    t.account ? `Account: ${t.account}` : null,
+    `Request ID: ${t.id}`
+  ].filter(Boolean).join('\n');
+  try {
+    if (!photo) { await telegram('sendMessage', { chat_id: TG_CHAT, text }); return null; }
+    const form = new FormData();
+    form.append('chat_id', TG_CHAT);
+    form.append('caption', text);
+    form.append('photo', new Blob([photo], { type: 'image/jpeg' }), `${t.id}.jpg`);
+    const sent = await telegram('sendPhoto', form);
+    return sent.photo[sent.photo.length - 1].file_id;   // largest size
+  } catch (e) {
+    console.error('Telegram send failed:', e.message);
+    return null;
+  }
+}
+
 // ---------- Wallet ----------
 // Money moves outside the game (mobile money). Players ask to deposit/withdraw; an admin confirms in /admin.
 const DEPOSIT_NUMBER = process.env.DEPOSIT_NUMBER || '0945842581';
@@ -614,22 +656,22 @@ app.post('/api/wallet/deposit', requireUser, async (req, res) => {
     receipt = buf;
   }
   if (!ref && !receipt) return res.status(400).json({ error: 'Enter the Ref No or attach the receipt screenshot.' });
-  const id = crypto.randomBytes(6).toString('hex');
-  if (receipt) {
-    try { await store.collection('receipts').insertOne({ _id: id, data: receipt }); }
-    catch (e) {
-      console.error('Could not save receipt:', e.message);
-      return res.status(500).json({ error: 'Could not save the receipt. Try again.' });
-    }
-  }
-  // checked after the upload, so two requests at once cannot both slip through
-  if (!db.users[key] || db.tx.filter(t => t.user === key && t.type === 'deposit' && t.status === 'pending').length >= MAX_PENDING) {
-    if (receipt) store.collection('receipts').deleteOne({ _id: id }).catch(() => {});
+  if (db.tx.filter(t => t.user === key && t.type === 'deposit' && t.status === 'pending').length >= MAX_PENDING) {
     return res.status(400).json({ error: 'You already have pending deposits. Wait for them to be confirmed.' });
   }
-  addTx(key, 'deposit', amount, { id, ref, receipt: !!receipt });
+  const t = addTx(key, 'deposit', amount, { ref });
   saveDb();
-  res.json({ ok: true, balance: db.users[key].balance || 0, history: historyOf(key) });
+  const fileId = await notifyTelegram(t, receipt);
+  if (receipt) {
+    if (fileId) { t.tg = fileId; t.receipt = true; }      // photo stays on Telegram
+    else {
+      // Telegram is off or down: keep the photo in MongoDB so the proof is not lost
+      try { await store.collection('receipts').insertOne({ _id: t.id, data: receipt }); t.receipt = true; }
+      catch (e) { console.error('Could not save receipt:', e.message); }
+    }
+    saveDb();
+  }
+  res.json({ ok: true, balance: (db.users[key] && db.users[key].balance) || 0, history: historyOf(key) });
 });
 
 app.post('/api/wallet/withdraw', requireUser, (req, res) => {
@@ -644,8 +686,9 @@ app.post('/api/wallet/withdraw', requireUser, (req, res) => {
     return res.status(400).json({ error: 'You already have pending withdrawals. Wait for them to be processed.' });
   }
   user.balance = (user.balance || 0) - amount;        // held until an admin pays it out (refunded if rejected)
-  addTx(key, 'withdraw', amount, { account });
+  const t = addTx(key, 'withdraw', amount, { account });
   saveDb();
+  notifyTelegram(t);   // no need to make the player wait
   res.json({ ok: true, balance: user.balance, history: historyOf(key) });
 });
 
@@ -745,10 +788,21 @@ app.get('/api/admin/receipt/:id', requireAdmin, async (req, res) => {
   try {
     const id = String(req.params.id || '');
     const t = db.tx.find(x => x.id === id);
-    const doc = t && t.receipt && await store.collection('receipts').findOne({ _id: id });
-    if (!doc) return res.status(404).json({ error: 'No receipt.' });
+    if (!t || !t.receipt) return res.status(404).json({ error: 'No receipt.' });
+    let image;
+    if (t.tg) {
+      // fetched through the server, so the bot token never reaches the browser
+      const file = await telegram('getFile', { file_id: t.tg });
+      const r = await fetch(`https://api.telegram.org/file/bot${TG_TOKEN}/${file.file_path}`, { signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error('Telegram download failed');
+      image = Buffer.from(await r.arrayBuffer());
+    } else {
+      const doc = await store.collection('receipts').findOne({ _id: id });
+      if (!doc) return res.status(404).json({ error: 'No receipt.' });
+      image = Buffer.from(doc.data.buffer);
+    }
     res.set('X-Content-Type-Options', 'nosniff');
-    res.type('image/jpeg').send(Buffer.from(doc.data.buffer));
+    res.type('image/jpeg').send(image);
   } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
 });
 app.post('/api/admin/payments/resolve', requireAdmin, (req, res) => {
