@@ -5,6 +5,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { promisify } = require('util');
 const { Server } = require('socket.io');
+const { MongoClient } = require('mongodb');
 
 const scrypt = promisify(crypto.scrypt);
 
@@ -16,27 +17,95 @@ app.use((req, res, next) => (req.path === '/api/wallet/deposit' ? receiptJson : 
 const server = http.createServer(app);
 const io = new Server(server);
 
-// ---------- Accounts ----------
-// Accounts live in users.json. Set DATA_DIR to a persistent disk/volume on your host,
-// otherwise accounts are lost whenever the host wipes its filesystem (e.g. on redeploy).
-const DATA_DIR = process.env.DATA_DIR || __dirname;
-const DB_FILE = path.join(DATA_DIR, 'users.json');
-const SESSION_DAYS = 30;
-let db = { users: {}, sessions: {}, tx: [] };
-try {
-  const saved = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-  db.users = saved.users || {};
-  db.sessions = saved.sessions || {};
-  db.tx = saved.tx || [];
-} catch (_) { /* first run: start empty */ }
-
-function saveDb() {
-  try {
-    const tmp = DB_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(db));
-    fs.renameSync(tmp, DB_FILE);
-  } catch (e) { console.error('Could not save users.json:', e.message); }
+// ---------- Database (MongoDB) ----------
+// Set these in Render > your service > Environment. Never write them in the code.
+const { MONGODB_USERNAME, MONGODB_PASSWORD, MONGODB_HOST } = process.env;
+const MONGODB_DB = process.env.MONGODB_DB || 'bingo';
+if (!MONGODB_USERNAME || !MONGODB_PASSWORD || !MONGODB_HOST) {
+  console.error('Set MONGODB_USERNAME, MONGODB_PASSWORD and MONGODB_HOST.');
+  process.exit(1);
 }
+const mongo = new MongoClient(
+  `mongodb+srv://${encodeURIComponent(MONGODB_USERNAME)}:${encodeURIComponent(MONGODB_PASSWORD)}@${MONGODB_HOST}/?retryWrites=true&w=majority`
+);
+let store;                      // the connected database
+const SESSION_DAYS = 30;
+// The game works on this copy in memory; every change is then written to MongoDB.
+const db = { users: Object.create(null), sessions: {}, tx: [] };
+const adminData = { settings: {}, history: [] };
+
+// what each collection should contain right now: id -> JSON
+function snapshot() {
+  const docs = list => new Map(list.map(([id, v]) => [id, JSON.stringify({ ...v, _id: id })]));
+  return {
+    users: docs(Object.entries(db.users)),
+    sessions: docs(Object.entries(db.sessions)),
+    tx: docs(db.tx.map(t => [t.id, t])),
+    rounds: docs(adminData.history.map(h => [`${h.time}-${h.room}-${h.game}`, h])),
+    settings: docs([['game', adminData.settings]])
+  };
+}
+const written = {};             // what MongoDB already has
+async function flush() {
+  for (const [name, now] of Object.entries(snapshot())) {
+    const old = written[name] || new Map();
+    const ops = [];
+    for (const [id, json] of now) {
+      if (old.get(id) !== json) ops.push({ replaceOne: { filter: { _id: id }, replacement: JSON.parse(json), upsert: true } });
+    }
+    for (const id of old.keys()) if (!now.has(id)) ops.push({ deleteOne: { filter: { _id: id } } });
+    if (ops.length) await store.collection(name).bulkWrite(ops);
+    written[name] = now;
+  }
+}
+let chain = Promise.resolve(), retry = null;
+function saveDb() {             // writes run one after another, never at the same time
+  chain = chain.then(flush).catch(e => {
+    console.error('Could not save to MongoDB:', e.message);
+    if (!retry) retry = setTimeout(() => { retry = null; saveDb(); }, 5000);
+  });
+  return chain;
+}
+
+async function loadDb() {
+  await mongo.connect();
+  store = mongo.db(MONGODB_DB);
+  const all = name => store.collection(name).find().toArray();
+  const [users, sessions, tx, rounds, settings] = await Promise.all(['users', 'sessions', 'tx', 'rounds', 'settings'].map(all));
+  for (const { _id, ...u } of users) db.users[_id] = u;
+  for (const { _id, ...x } of sessions) db.sessions[_id] = x;
+  db.tx = tx.map(({ _id, ...t }) => t).sort((a, b) => a.created - b.created);
+  adminData.history = rounds.map(({ _id, ...h }) => h).sort((a, b) => a.time - b.time);
+  if (settings[0]) { const { _id, ...v } = settings[0]; adminData.settings = v; }
+  Object.assign(written, snapshot());
+  await importOldFiles();
+}
+
+// One time only: copy the old users.json / admin-data.json / receipts into MongoDB, if they are there.
+async function importOldFiles() {
+  if (await store.collection('meta').findOne({ _id: 'imported' })) return;
+  const read = file => {
+    try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, file), 'utf8')); }
+    catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  };
+  const old = read('users.json'), oldAdmin = read('admin-data.json');
+  if (old && !Object.keys(db.users).length) {
+    Object.assign(db.users, old.users);
+    db.sessions = old.sessions || {};
+    db.tx = old.tx || [];
+    for (const t of db.tx.filter(x => x.receipt)) {
+      const file = path.join(DATA_DIR, 'receipts', t.id + '.jpg');
+      if (fs.existsSync(file)) await store.collection('receipts').replaceOne({ _id: t.id }, { data: fs.readFileSync(file) }, { upsert: true });
+    }
+  }
+  if (oldAdmin && !adminData.history.length) {
+    adminData.settings = oldAdmin.settings || {};
+    adminData.history = oldAdmin.history || [];
+  }
+  await flush();
+  await store.collection('meta').insertOne({ _id: 'imported', time: Date.now() });
+}
+const DATA_DIR = process.env.DATA_DIR || __dirname;   // only used for that one-time import
 
 // Admins are set with an environment variable, e.g. ADMIN_USERNAMES=yohannes,sara
 const ADMINS = new Set((process.env.ADMIN_USERNAMES || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean));
@@ -145,22 +214,12 @@ const LIMITS = {
   JOIN_SECONDS: [10, 300], CALL_MS: [1000, 10000], RESET_MS: [1000, 15000],
   MIN_PLAYERS: [1, 20], MAX_CARDS: [1, CARD_COUNT], HOUSE_PERCENT: [0, 50]
 };
-const ADMIN_FILE = path.join(DATA_DIR, 'admin-data.json');
-let adminData = { settings: {}, history: [] };
-try { adminData = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); } catch (_) { /* first run */ }
-adminData.settings = adminData.settings || {};
-adminData.history = adminData.history || [];
 const S = { ...DEFAULTS };
-for (const k of Object.keys(DEFAULTS)) {
-  const v = Number(adminData.settings[k]);
-  if (Number.isInteger(v) && v >= LIMITS[k][0] && v <= LIMITS[k][1]) S[k] = v;
-}
-function saveAdminData() {
-  try {
-    const tmp = ADMIN_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(adminData));
-    fs.renameSync(tmp, ADMIN_FILE);
-  } catch (e) { console.error('Could not save admin-data.json:', e.message); }
+function applySettings() {
+  for (const k of Object.keys(DEFAULTS)) {
+    const v = Number(adminData.settings[k]);
+    if (Number.isInteger(v) && v >= LIMITS[k][0] && v <= LIMITS[k][1]) S[k] = v;
+  }
 }
 // one line per finished round, newest last (capped)
 function recordRound(room, winner, cardId, money) {
@@ -171,7 +230,7 @@ function recordRound(room, winner, cardId, money) {
     pot: (money && money.pot) || 0, prize: (money && money.prize) || 0, house: (money && money.house) || 0
   });
   if (adminData.history.length > 500) adminData.history.splice(0, adminData.history.length - 500);
-  saveAdminData();
+  saveDb();
 }
 const RANGES = [[1, 15], [16, 30], [31, 45], [46, 60], [61, 75]]; // B I N G O
 
@@ -507,7 +566,6 @@ io.on('connection', socket => {
 const DEPOSIT_NUMBER = process.env.DEPOSIT_NUMBER || '0945842581';
 const MAX_AMOUNT = 100000;     // largest single deposit/withdrawal
 const MIN_DEPOSIT = 20;        // smallest deposit (ETB)
-const RECEIPT_DIR = path.join(DATA_DIR, 'receipts');
 const MAX_PENDING = 3;         // open requests of each kind per player
 const parseAmount = (v, min = 1) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= MAX_AMOUNT ? n : null; };
 
@@ -538,7 +596,7 @@ app.get('/api/wallet', requireUser, (req, res) => {
   res.json({ balance: db.users[req.user.key].balance || 0, depositNumber: DEPOSIT_NUMBER, history: historyOf(req.user.key) });
 });
 
-app.post('/api/wallet/deposit', requireUser, (req, res) => {
+app.post('/api/wallet/deposit', requireUser, async (req, res) => {
   const key = req.user.key;
   if (limited('wallet:' + key, 20, 3600e3, true)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
   const amount = parseAmount(req.body && req.body.amount, MIN_DEPOSIT);
@@ -556,14 +614,20 @@ app.post('/api/wallet/deposit', requireUser, (req, res) => {
     receipt = buf;
   }
   if (!ref && !receipt) return res.status(400).json({ error: 'Enter the Ref No or attach the receipt screenshot.' });
-  if (db.tx.filter(t => t.user === key && t.type === 'deposit' && t.status === 'pending').length >= MAX_PENDING) {
+  const id = crypto.randomBytes(6).toString('hex');
+  if (receipt) {
+    try { await store.collection('receipts').insertOne({ _id: id, data: receipt }); }
+    catch (e) {
+      console.error('Could not save receipt:', e.message);
+      return res.status(500).json({ error: 'Could not save the receipt. Try again.' });
+    }
+  }
+  // checked after the upload, so two requests at once cannot both slip through
+  if (!db.users[key] || db.tx.filter(t => t.user === key && t.type === 'deposit' && t.status === 'pending').length >= MAX_PENDING) {
+    if (receipt) store.collection('receipts').deleteOne({ _id: id }).catch(() => {});
     return res.status(400).json({ error: 'You already have pending deposits. Wait for them to be confirmed.' });
   }
-  const t = addTx(key, 'deposit', amount, { ref });
-  if (receipt) {
-    try { fs.mkdirSync(RECEIPT_DIR, { recursive: true }); fs.writeFileSync(path.join(RECEIPT_DIR, t.id + '.jpg'), receipt); t.receipt = true; }
-    catch (e) { console.error('Could not save receipt:', e.message); }
-  }
+  addTx(key, 'deposit', amount, { id, ref, receipt: !!receipt });
   saveDb();
   res.json({ ok: true, balance: db.users[key].balance || 0, history: historyOf(key) });
 });
@@ -677,12 +741,15 @@ app.get('/api/admin/payments', requireAdmin, (_req, res) => {
     recent: db.tx.filter(t => t.status !== 'pending' && (t.type === 'deposit' || t.type === 'withdraw')).slice(-30).reverse().map(row)
   });
 });
-app.get('/api/admin/receipt/:id', requireAdmin, (req, res) => {
-  const id = String(req.params.id || '');
-  const t = db.tx.find(x => x.id === id);
-  if (!t || !t.receipt || !/^[0-9a-f]{12}$/.test(id)) return res.status(404).json({ error: 'No receipt.' });
-  res.set('X-Content-Type-Options', 'nosniff');
-  res.type('image/jpeg').sendFile(path.join(RECEIPT_DIR, id + '.jpg'));
+app.get('/api/admin/receipt/:id', requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || '');
+    const t = db.tx.find(x => x.id === id);
+    const doc = t && t.receipt && await store.collection('receipts').findOne({ _id: id });
+    if (!doc) return res.status(404).json({ error: 'No receipt.' });
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.type('image/jpeg').send(Buffer.from(doc.data.buffer));
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
 });
 app.post('/api/admin/payments/resolve', requireAdmin, (req, res) => {
   const t = db.tx.find(x => x.id === (req.body && req.body.id) && (x.type === 'deposit' || x.type === 'withdraw'));
@@ -808,7 +875,7 @@ app.post('/api/admin/settings', requireAdmin, (req, res) => {
   }
   Object.assign(S, next);
   adminData.settings = { ...S };
-  saveAdminData();
+  saveDb();
   // a lobby already counting down should not wait longer than the new limit
   for (const room of Object.values(rooms)) if (room.phase === 'JOINING') room.timer = Math.min(room.timer, S.JOIN_SECONDS);
   res.json({ ok: true, settings: S });
@@ -820,4 +887,26 @@ app.get('/api/admin/history', requireAdmin, (_req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => console.log(`Bingo running on port ${PORT}`));
+let ready = false;
+async function start() {
+  await loadDb();               // never accept players before the data is loaded
+  applySettings();
+  for (const room of Object.values(rooms)) room.timer = S.JOIN_SECONDS;
+  ready = true;
+  server.listen(PORT, '0.0.0.0', () => console.log(`Bingo running on port ${PORT}`));
+}
+start().catch(e => { console.error('Could not start:', e.message); process.exit(1); });
+
+// Render sends SIGTERM before a restart: return the stakes of unfinished games, then save.
+process.once('SIGTERM', async () => {
+  if (ready) {
+    for (const room of Object.values(rooms)) {
+      clearInterval(room.callTimer);
+      if (room.phase !== 'ENDED') refundAll(room);
+      room.phase = 'ENDED';
+    }
+    await saveDb();
+  }
+  await mongo.close().catch(() => {});
+  process.exit(0);
+});
