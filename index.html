@@ -90,11 +90,9 @@
   #cards-list { display:flex; flex-direction:column; align-items:center; gap:10px; }
   #cards-list.multi { display:grid; grid-template-columns:1fr 1fr; align-items:start; }
   .card-box { width:100%; max-width:300px; background:var(--panel); border:2px solid var(--line); border-radius:14px; padding:8px; box-sizing:border-box; }
-  .card-box.ready { border-color:#ff2d8a; box-shadow:0 0 14px #ff2d8a88; }
   .card-title { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:12px; color:#9aa4e0; font-weight:700; }
   .card-title .tag { padding:6px 14px; border-radius:99px; border:none; background:#232a5a; color:#fff; font-size:13px; font-weight:800; cursor:pointer; }
   .card-title .tag:active { transform:scale(.95); }
-  .card-box.ready .tag { background:#ff2d8a; box-shadow:0 0 10px #ff2d8a; }
   .mini-hd { display:grid; grid-template-columns:repeat(5,1fr); gap:3px; margin-bottom:3px; }
   .mini-hd div { text-align:center; font-weight:900; font-size:13px; border-radius:4px; padding:2px 0; color:#fff; }
   .card-box .bingo-grid { width:auto; gap:3px; padding:4px; box-sizing:border-box; border-width:1px; }
@@ -136,6 +134,8 @@
   input:checked + .slider { background-color:var(--accent); }
   input:checked + .slider:before { transform:translateX(24px); background-color:black; }
   .toggle-row { display:flex; justify-content:space-between; align-items:center; gap:8px; background:rgba(0,0,0,.4); border-radius:8px; padding:6px 10px; margin-top:6px; font-size:13px; font-weight:bold; }
+  .card-box.blocked { opacity:.45; }
+  #lock-toast { display:none; position:fixed; top:16px; left:50%; transform:translateX(-50%); width:max-content; max-width:90%; background:#b91c1c; color:#fff; padding:10px 16px; border-radius:12px; font-weight:800; text-align:center; z-index:9999; }
 </style>
 </head>
 <body>
@@ -579,6 +579,7 @@ function leavePickerRoom() {
 }
 
 socket.on('roomJoined', d => {
+  blocked.clear(); (d.blocked || []).forEach(id => blocked.add(id));
   setRules(d);
   currentStakeRoom = d.room.id; maxCards = d.maxCards || 4;
   called.clear(); marks.clear(); d.called.forEach(n => called.add(n));
@@ -702,7 +703,7 @@ function backFromGame() { switchScreen('screen-picker'); updateLobbyBtn(); }
 // ---------- game ----------
 socket.on('gameStarted', d => {
   setRules(d);
-  called.clear(); marks.clear(); isPlaying = true;
+  called.clear(); marks.clear(); blocked.clear(); isPlaying = true;
   $('g-no').textContent = d.game; $('g-players').textContent = d.players;
   if (locked) goToGame();
 });
@@ -713,7 +714,7 @@ socket.on('ball', d => {
   updateCalledUI();
   if (!locked) return;
   if (autoMarkEnabled && myCardIds.some(id => cards[id] && cards[id].flat().includes(d.ball))) haptic();
-  renderMyCards();                       // re-sorts: the card closest to BINGO moves to the top
+  renderMyCards();
 });
 
 socket.on('rules', setRules);
@@ -770,42 +771,31 @@ function setRules(d) {
   }
   el.textContent = 'Win: ' + d.names.join(' or ');
 }
-function missingCount(card, nums) {
-  let best = 25;
-  for (const line of LINES) {
-    let miss = 0;
-    for (const [c, r] of line) { const v = card[c][r]; if (v !== 'FREE' && !nums.has(v)) miss++; }
-    if (miss < best) best = miss;
-  }
-  return best;
-}
+const blocked = new Set();   // my cards locked for a wrong BINGO
+let toastTimer;
+socket.on('cardBlocked', ({ cardId }) => {
+  let el = $('lock-toast');
+  if (!el) { el = document.createElement('div'); el.id = 'lock-toast'; document.body.appendChild(el); }
+  el.textContent = `Card ${cardId} is locked: wrong BINGO.`;
+  el.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2000);
+  if (myCardIds.includes(cardId)) { blocked.add(cardId); renderMyCards(); }
+});
 
-// how many numbers on the card have been called (the free square doesn't count)
-function hitCount(card, nums) {
-  let n = 0;
-  for (const col of card) for (const v of col) if (v !== 'FREE' && nums.has(v)) n++;
-  return n;
-}
-
-// all of my cards on the calling page, closest-to-bingo first
+// cards keep their order (no hints); locked ones go to the bottom
 function renderMyCards() {
   autoMark();
   const wrap = $('cards-list'); wrap.innerHTML = '';
   wrap.className = myCardIds.length > 1 ? 'multi' : '';
-  const order = myCardIds.map((id, i) => ({
-      id, i,
-      miss: cards[id] ? missingCount(cards[id], called) : 5,
-      hits: cards[id] ? hitCount(cards[id], called) : 0
-    }))
-    // closest to bingo first; if tied, the card with more called numbers goes first
-    .sort((a, b) => a.miss - b.miss || b.hits - a.hits || a.i - b.i);
-  order.forEach(({ id, miss }) => {
+  const order = [...myCardIds].sort((a, b) => blocked.has(a) - blocked.has(b));
+  order.forEach(id => {
     const card = cards[id]; if (!card) return;
-    const box = document.createElement('div'); box.className = 'card-box' + (miss === 0 ? ' ready' : '');
+    const box = document.createElement('div'); box.className = 'card-box' + (blocked.has(id) ? ' blocked' : '');
     const title = document.createElement('div'); title.className = 'card-title';
     const name = document.createElement('span'); name.textContent = 'Card ' + id;
     const tag = document.createElement('button'); tag.className = 'tag'; tag.textContent = 'BINGO!';
-    tag.onclick = () => claimBingo(id);
+    if (blocked.has(id)) { tag.textContent = 'LOCKED'; tag.disabled = true; }
+    else tag.onclick = () => claimBingo(id);
     title.append(name, tag); box.appendChild(title);
 
     const hd = document.createElement('div'); hd.className = 'mini-hd';
@@ -1049,6 +1039,8 @@ Enter a whole amount from 1 to {}.|ከ1 እስከ {} ሙሉ ቁጥር ያስገ�
 The receipt picture could not be used. Try another screenshot.|የደረሰኙ ፎቶ አልሰራም። ሌላ ይሞክሩ።|ስእሊ ቅብሊት ኣይሰርሐን። ካልእ ፈትን።
 You already have pending deposits. Wait for them to be confirmed.|ያልተረጋገጠ ማስገቢያ አለዎት። ይጠብቁ።|ዘይተረጋገጸ መእተዊ ኣለካ። ተጸበ።
 You already have pending withdrawals. Wait for them to be processed.|ያልተከፈለ ማውጫ አለዎት። ይጠብቁ።|ዘይተኸፍለ መውጽኢ ኣለካ። ተጸበ።
+Card {} is locked: wrong BINGO.|ካርድ {} ተቆልፏል፦ የተሳሳተ ቢንጎ።|ካርድ {} ተዓጽዩ፦ ጌጋ ቢንጎ።
+LOCKED|ተቆልፏል|ተዓጺዩ
 {} ETB|{} ብር|{} ብር`.split('\n').map(l => l.split('|'));
 
 let lang = +localStorage.getItem('bingo_lang') || 0;   // 0 English, 1 Amharic, 2 Tigrinya
