@@ -262,13 +262,13 @@ const I = [0, 1, 2, 3, 4];
 const shape = f => I.flatMap(c => I.filter(r => f(c, r)).map(r => [c, r]));
 const ROWS_ = I.map(n => shape((c, r) => r === n)), COLS_ = I.map(n => shape((c, r) => c === n));
 const DIAGS = [shape((c, r) => c === r), shape((c, r) => c + r === 4)];
-const LINES_ = [...ROWS_, ...COLS_, ...DIAGS];
+const CORNERS = [[0, 0], [4, 0], [0, 4], [4, 4]];          // counts as one line
+const LINES_ = [...ROWS_, ...COLS_, ...DIAGS, CORNERS];
 const edge = n => n === 0 || n === 4;
 const one = f => [shape(f)];
 const PATTERNS = [
   ['line', 'Any line', LINES_],
   ['stamp', 'Postage stamp (any corner)', [[0, 0], [3, 0], [0, 3], [3, 3]].map(([x, y]) => shape((c, r) => c >= x && c < x + 2 && r >= y && r < y + 2))],
-  ['corners', 'Four corners', one((c, r) => edge(c) && edge(r))],
   ['diamond', 'Small diamond', one((c, r) => Math.abs(c - 2) + Math.abs(r - 2) === 1)],
   ['twolines', 'Any two lines', LINES_.flatMap((a, i) => LINES_.slice(i + 1).map(b => [...a, ...b]))],
   ['plus', 'Plus sign', one((c, r) => c === 2 || r === 2)],
@@ -296,11 +296,12 @@ for (let g = 0; g < 400; g++) {
 PATTERNS.sort((a, b) => a.balls - b.balls);
 
 const activePatterns = () => {
-  const ids = adminData.settings.PATTERNS || ['line', 'corners'];
-  return PATTERNS.filter(p => ids.includes(p.id));
+  const ids = adminData.settings.PATTERNS || ['line'];
+  const on = PATTERNS.filter(p => ids.includes(p.id));
+  return on.length ? on : PATTERNS.filter(p => p.id === 'line');   // e.g. only the old 'corners' was saved
 };
 // which shapes to draw in the rules window when a pattern has many (indexes into its shapes)
-const EXAMPLES = { line: [2, 7, 10], twolines: [0, 25, 65], stamp: [0, 1, 2, 3] };
+const EXAMPLES = { line: [2, 7, 10, 12], twolines: [4, 75, 32], stamp: [0, 1, 2, 3] };
 const rulesNow = () => {
   const a = activePatterns();
   return {
@@ -389,7 +390,7 @@ function resetRoom(room) {
   // keep connected players, drop disconnected ones, clear everyone's card
   for (const [pid, p] of room.players) {
     if (!p.socketId) room.players.delete(pid);
-    else { p.cardIds = []; p.paid = 0; }
+    else { p.cardIds = []; p.paid = 0; p.blocked = new Set(); }
   }
   io.to(channel(room.id)).emit('newRound', { game: room.game, timer: room.timer, ...rulesNow() });
 }
@@ -503,6 +504,7 @@ io.on('connection', socket => {
       taken: [...room.taken],
       called: room.called,
       cardIds: p.cardIds,
+      blocked: [...(p.blocked || [])],
       cards: Object.fromEntries(p.cardIds.map(id => [id, cards[id]])),
       cardCount: CARD_COUNT,
       maxCards: S.MAX_CARDS,
@@ -557,7 +559,8 @@ io.on('connection', socket => {
     const marks = Array.isArray(payload) ? payload : payload && payload.marks;
     if (!Array.isArray(marks)) return;
     const wanted = Array.isArray(payload) ? null : Number(payload && payload.cardId);
-    const toCheck = wanted ? p.cardIds.filter(id => id === wanted) : p.cardIds;
+    p.blocked = p.blocked || new Set();
+    const toCheck = (wanted ? p.cardIds.filter(id => id === wanted) : p.cardIds).filter(id => !p.blocked.has(id));
     if (!toCheck.length) return;
 
     let winId = null, pattern = null;
@@ -566,7 +569,18 @@ io.on('connection', socket => {
       if (pattern) { winId = id; break; }
     }
     const card = winId && cards[winId];
-    if (!pattern) return socket.emit('notice', 'Not a bingo yet. Check that your squares are called and marked.');
+    if (!pattern) {
+      // the numbers were called but not all tapped: only remind the player
+      if (toCheck.some(id => findWinningPattern(cards[id], room.called, room.called, room.rules.lines))) {
+        return socket.emit('notice', 'Not a bingo yet. Check that your squares are called and marked.');
+      }
+      // wrong BINGO: lock the card for this round and tell the whole room
+      if (wanted) {
+        p.blocked.add(wanted);
+        io.to(channel(room.id)).emit('cardBlocked', { cardId: wanted });
+      }
+      return;
+    }
 
     clearInterval(room.callTimer);
     room.phase = 'ENDED';
