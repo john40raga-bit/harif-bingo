@@ -198,8 +198,14 @@
     <!-- BOTS -->
     <div class="panel" id="panel-bots">
       <div class="card">
+        <h3>Test mode</h3>
+        <label style="display:flex;gap:8px;align-items:center;margin:0;font-size:14px;color:#fff;"><input id="bot-test" type="checkbox" style="width:auto;" onchange="setBotTest(this.checked)"> Bots count as players, pay a stake into the pot and can win</label>
+        <div class="muted" style="margin-top:6px;">ON: every bot counts in the player numbers and adds one stake to the prize pool, games can run with only bots, bots mark every called number and win when a pattern completes (a real player who presses BINGO first still wins), and real players' stakes are not refunded when a bot wins. Players see a notice and a robot on bot cards. Use test accounts, and turn this off and delete the bots when you finish testing.</div>
+        <div class="msg" id="bot-test-msg"></div>
+      </div>
+      <div class="card">
         <h3>Add bots to a room</h3>
-        <div class="muted">Bots are labelled helpers (Bot 1 to Bot 100). Players see a robot on the cards they hold. Bots never pay, never claim a win and can't win, and they don't count toward the players needed to start. One finished round uses up one game.</div>
+        <div class="muted">Bots are labelled (Bot 1 to Bot 100) and players see a robot on the cards they hold. Each bot sits down at its own random moment before the lobby timer ends. With test mode OFF they only hold cards and never pay or win. One finished round uses up one game.</div>
         <div class="grid2">
           <div><label for="bot-room">Room</label><select id="bot-room"><option value="10">Room 10</option><option value="20">Room 20</option><option value="50">Room 50</option><option value="100">Room 100</option></select></div>
           <div><label for="bot-count">How many bots</label><input id="bot-count" type="number" min="1" max="100" value="10"></div>
@@ -374,12 +380,17 @@ async function loadBots() {
   try {
     const d = await api('GET', '/api/admin/bots');
     botList = d.bots;
+    $('bot-test').checked = !!d.testMode;
     $('bot-rooms').textContent = d.rooms.map(r => 'Room ' + r.id + ': ' + r.bots + ' bots seated').join('   ·   ');
     $('bots').innerHTML = botList.map(b => '<tr><td>' + b.id + '</td><td><b>' + esc(b.name) + '</b></td><td>' + (b.room ? 'Room ' + esc(b.room) : '-') + '</td><td>' +
       esc(BOT_STATUS[b.status] || b.status) + '</td><td>' + b.games + '</td><td>' + b.played + '</td><td><div class="row">' +
       '<button class="btn ' + (b.paused ? 'gold' : 'grey') + '" ' + (b.room ? '' : 'disabled ') + 'title="' + (b.paused ? 'Resume' : 'Pause') + '" aria-label="' + (b.paused ? 'Resume ' : 'Pause ') + esc(b.name) + '" onclick="toggleBot(' + b.id + ')">' + (b.paused ? '▶' : '⏸') + '</button>' +
       '<button class="btn" title="Edit" aria-label="Edit ' + esc(b.name) + '" onclick="editBot(' + b.id + ')">✎</button></div></td></tr>').join('');
   } catch (_) {}
+}
+async function setBotTest(on) {
+  try { await api('POST', '/api/admin/bots/test', { on }); setMsg('bot-test-msg', on ? 'Test mode is ON.' : 'Test mode is off.', true); }
+  catch (e) { setMsg('bot-test-msg', e.message, false); loadBots(); }
 }
 async function addBots() {
   try {
