@@ -31,7 +31,7 @@ const mongo = new MongoClient(
 let store;                      // the connected database
 const SESSION_DAYS = 30;
 // The game works on this copy in memory; every change is then written to MongoDB.
-const db = { users: Object.create(null), sessions: {}, tx: [] };
+const db = { users: Object.create(null), sessions: {}, tx: [], msgs: [] };
 const adminData = { settings: {}, history: [] };
 
 // what each collection should contain right now: id -> JSON
@@ -41,6 +41,7 @@ function snapshot() {
     users: docs(Object.entries(db.users)),
     sessions: docs(Object.entries(db.sessions)),
     tx: docs(db.tx.map(t => [t.id, t])),
+    messages: docs(db.msgs.map(m => [m.id, m])),
     rounds: docs(adminData.history.map(h => [`${h.time}-${h.room}-${h.game}`, h])),
     settings: docs([['game', adminData.settings]])
   };
@@ -77,6 +78,7 @@ async function loadDb() {
   db.tx = tx.map(({ _id, ...t }) => t).sort((a, b) => a.created - b.created);
   adminData.history = rounds.map(({ _id, ...h }) => h).sort((a, b) => a.time - b.time);
   if (settings[0]) { const { _id, ...v } = settings[0]; adminData.settings = v; }
+  db.msgs = (await all('messages')).map(({ _id, ...m }) => m).sort((a, b) => a.time - b.time);
   Object.assign(written, snapshot());
   await importOldFiles();
 }
@@ -153,6 +155,7 @@ function limited(key, max, windowMs, add) {
 }
 setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (h.reset < now) hits.delete(k); }, 60000);
 
+const cleanPhone = v => { const p = String(v || '').replace(/[\s()-]/g, ''); return /^\+?[0-9]{9,15}$/.test(p) ? p : ''; };
 app.post('/api/signup', async (req, res) => {
   if (limited('signup:' + req.ip, 10, 3600e3, true)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
   const { username, password } = req.body || {};
@@ -162,11 +165,13 @@ app.post('/api/signup', async (req, res) => {
   if (typeof password !== 'string' || password.length < 6 || password.length > 100) {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   }
+  const phone = cleanPhone(req.body.phone);
+  if (!phone) return res.status(400).json({ error: 'Enter a valid phone number.' });
   const key = username.toLowerCase();
   if (db.users[key]) return res.status(409).json({ error: 'That username is already taken.' });
   const { salt, hash } = await hashPassword(password);
   if (db.users[key]) return res.status(409).json({ error: 'That username is already taken.' });
-  db.users[key] = { username, salt, hash, created: Date.now(), lastLogin: Date.now() };
+  db.users[key] = { username, phone, salt, hash, created: Date.now(), lastLogin: Date.now() };
   res.json({ token: newSession(key), username, isAdmin: isAdminKey(key) });
 });
 
@@ -669,6 +674,7 @@ async function notifyTelegram(t, photo) {
   const text = [
     t.type === 'deposit' ? '🟢 DEPOSIT request' : '🔴 WITHDRAW request',
     `Name: ${user ? user.username : t.user}`,
+    user && user.phone ? `Phone: ${user.phone}` : null,
     `Amount: ${t.amount} ETB`,
     t.ref ? `Ref No: ${t.ref}` : null,
     t.method ? `Bank: ${BANKS[t.method]}` : null,
@@ -718,7 +724,7 @@ function addTx(key, type, amount, extra) {
   return t;
 }
 const historyOf = key => db.tx.filter(t => t.user === key).slice(-10).reverse()
-  .map(t => ({ id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created, room: t.room || null }));
+  .map(t => ({ reason: t.reason || null, id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created, room: t.room || null }));
 // tell the player's open tabs their balance changed
 function notifyWallet(key, message) {
   const u = db.users[key];
@@ -729,7 +735,7 @@ function notifyWallet(key, message) {
 }
 
 app.get('/api/wallet', requireUser, (req, res) => {
-  res.json({ balance: db.users[req.user.key].balance || 0, depositNumber: DEPOSIT_NUMBER, history: historyOf(req.user.key) });
+  res.json({ balance: db.users[req.user.key].balance || 0, pay: payInfo(), needPhone: !db.users[req.user.key].phone, history: historyOf(req.user.key) });
 });
 
 app.post('/api/wallet/deposit', requireUser, async (req, res) => {
@@ -905,7 +911,7 @@ app.get('/api/admin/receipt/:id', requireAdmin, async (req, res) => {
     res.type('image/jpeg').send(image);
   } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
 });
-function resolvePayment(id, action, by) {
+function resolvePayment(id, action, by, reason) {
   const t = db.tx.find(x => x.id === id && (x.type === 'deposit' || x.type === 'withdraw'));
   if (!t || t.status !== 'pending') return { code: 404, error: 'That request is already handled or does not exist.' };
   if (action !== 'approve' && action !== 'reject') return { code: 400, error: 'Bad action.' };
@@ -914,12 +920,13 @@ function resolvePayment(id, action, by) {
   if (user && (t.type === 'deposit') === (action === 'approve')) user.balance = (user.balance || 0) + t.amount;
   t.status = action === 'approve' ? 'approved' : 'rejected';
   t.updated = Date.now(); t.by = by;
+  if (action === 'reject') t.reason = String(reason || '').trim().slice(0, 200) || null;
   saveDb();
   notifyWallet(t.user, `Your ${t.type === 'deposit' ? 'deposit' : 'withdrawal'} of ${t.amount} was ${t.status}.`);
   return { status: t.status };
 }
 app.post('/api/admin/payments/resolve', requireAdmin, (req, res) => {
-  const r = resolvePayment(req.body && req.body.id, req.body && req.body.action, req.admin.username);
+  const r = resolvePayment(req.body && req.body.id, req.body && req.body.action, req.admin.username, req.body && req.body.reason);
   if (r.error) return res.status(r.code).json({ error: r.error });
   res.json({ ok: true, status: r.status });
 });
@@ -929,6 +936,11 @@ async function onButton(q) {
   if (!q.message || String(q.message.chat.id) !== TG_CHAT) return;
   const [action, id] = String(q.data).split(':');
   const who = q.from.username || q.from.first_name;
+  if (action === 'reject' && db.tx.some(x => x.id === id && x.status === 'pending')) {
+    await telegram('answerCallbackQuery', { callback_query_id: q.id });
+    return telegram('sendMessage', { chat_id: TG_CHAT, text: `Reply to this message with the reason for rejecting #${id}`,
+      reply_markup: { force_reply: true } });
+  }
   const r = resolvePayment(id, action, 'Telegram: ' + who);
   const text = r.error || (r.status === 'approved' ? `✅ Approved by ${who}` : `❌ Dismissed by ${who}`);
   await telegram('answerCallbackQuery', { callback_query_id: q.id, text });
@@ -937,13 +949,22 @@ async function onButton(q) {
   await telegram('editMessageReplyMarkup', { ...where, reply_markup: { inline_keyboard: [] } });
   if (!r.error) await telegram('sendMessage', { chat_id: TG_CHAT, text, reply_parameters: { message_id: where.message_id } });
 }
+async function onReply(m) {
+  const asked = m.reply_to_message;
+  if (String(m.chat.id) !== TG_CHAT || !m.text || !asked || !asked.from || !asked.from.is_bot) return;
+  const found = /reason for rejecting #([0-9a-f]{12})/.exec(asked.text || '');
+  if (!found) return;
+  const r = resolvePayment(found[1], 'reject', 'Telegram: ' + (m.from.username || m.from.first_name), m.text);
+  await telegram('sendMessage', { chat_id: TG_CHAT, text: r.error || `❌ Rejected #${found[1]}`, reply_parameters: { message_id: m.message_id } });
+}
 async function listenTelegram() {
   let offset = 0;
   while (TG_TOKEN && TG_CHAT) {
     try {
-      const updates = await telegram('getUpdates', { offset, timeout: 30, allowed_updates: ['callback_query'] }, 40000);
+      const updates = await telegram('getUpdates', { offset, timeout: 30, allowed_updates: ['callback_query', 'message'] }, 40000);
       for (const u of updates) {
         offset = u.update_id + 1;
+        if (u.message) await onReply(u.message).catch(e => console.error('Telegram reply:', e.message));
         if (u.callback_query) await onButton(u.callback_query).catch(e => console.error('Telegram button:', e.message));
       }
     } catch (e) {
@@ -951,6 +972,74 @@ async function listenTelegram() {
       await new Promise(done => setTimeout(done, 5000));
     }
   }
+}
+
+// ----- payment accounts (editable by the admin) -----
+function payInfo() {
+  return adminData.settings.PAY || { holder: 'Yohannes Tedros', telebirr: DEPOSIT_NUMBER, cbe: '1000264388914', boa: '205702083' };
+}
+app.get('/api/admin/pay', requireAdmin, (_req, res) => res.json(payInfo()));
+app.post('/api/admin/pay', requireAdmin, (req, res) => {
+  const pay = {};
+  for (const k of ['holder', 'telebirr', 'cbe', 'boa']) pay[k] = String((req.body && req.body[k]) || '').trim().slice(0, 60);
+  if (!pay.holder || ['telebirr', 'cbe', 'boa'].some(k => !/^\+?[0-9]{6,20}$/.test(pay[k]))) {
+    return res.status(400).json({ error: 'Enter a name, and digits only for the three numbers.' });
+  }
+  adminData.settings = { ...adminData.settings, PAY: pay };
+  saveDb();
+  res.json({ ok: true });
+});
+
+// ----- phone number (asked once from accounts that have none) -----
+app.post('/api/phone', requireUser, (req, res) => {
+  const user = db.users[req.user.key], phone = cleanPhone(req.body && req.body.phone);
+  if (!phone) return res.status(400).json({ error: 'Enter a valid phone number.' });
+  if (!user.phone) { user.phone = phone; saveDb(); }
+  res.json({ ok: true });
+});
+
+// ----- private messages between a player and the admin -----
+const KEEP_MS = 3 * 24 * 3600e3;          // messages and payment history are deleted after 3 days
+const threadOf = key => db.msgs.filter(m => m.user === key && m.time > Date.now() - KEEP_MS);
+function addMsg(user, from, text) {
+  db.msgs.push({ id: crypto.randomBytes(8).toString('hex'), user, from, text, time: Date.now(), read: false });
+  saveDb();
+}
+const cleanText = v => String(v || '').trim().slice(0, 500);
+app.get('/api/messages', requireUser, (req, res) => {
+  const list = threadOf(req.user.key), unread = list.filter(m => m.from === 'admin' && !m.read);
+  if (req.query && req.query.peek) return res.json({ unread: unread.length });
+  unread.forEach(m => { m.read = true; });
+  if (unread.length) saveDb();
+  res.json({ list });
+});
+app.post('/api/messages', requireUser, (req, res) => {
+  const text = cleanText(req.body && req.body.text);
+  if (!text) return res.status(400).json({ error: 'Write a message.' });
+  if (limited('msg:' + req.user.key, 30, 3600e3, true)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
+  addMsg(req.user.key, 'user', text);
+  res.json({ ok: true });
+});
+app.get('/api/admin/messages', requireAdmin, (_req, res) => {
+  res.json(db.msgs.filter(m => m.time > Date.now() - KEEP_MS)
+    .map(m => ({ ...m, username: (db.users[m.user] || {}).username || m.user, phone: (db.users[m.user] || {}).phone || '' })));
+});
+app.post('/api/admin/messages', requireAdmin, (req, res) => {
+  const key = String((req.body && req.body.username) || '').trim().toLowerCase(), text = cleanText(req.body && req.body.text);
+  if (!db.users[key]) return res.status(404).json({ error: 'No such account.' });
+  if (!text) return res.status(400).json({ error: 'Write a message.' });
+  addMsg(key, 'admin', text);
+  res.json({ ok: true });
+});
+
+// Deletes anything older than 3 days. Balances are not touched; pending requests stay until handled.
+function deleteOld() {
+  const cutoff = Date.now() - KEEP_MS;
+  const gone = db.tx.filter(t => t.status !== 'pending' && (t.updated || t.created) < cutoff);
+  db.msgs = db.msgs.filter(m => m.time > cutoff);
+  db.tx = db.tx.filter(t => !gone.includes(t));
+  for (const t of gone) if (t.receipt && !t.tg) store.collection('receipts').deleteOne({ _id: t.id }).catch(() => {});
+  saveDb();
 }
 
 // ----- winning patterns -----
@@ -975,7 +1064,7 @@ app.get('/api/admin/users', requireAdmin, (req, res) => {
   let list = Object.entries(db.users)
     .filter(([key]) => !q || key.includes(q))
     .map(([key, u]) => ({
-      username: u.username, created: u.created, lastLogin: u.lastLogin || null,
+      username: u.username, phone: u.phone || null, created: u.created, lastLogin: u.lastLogin || null,
       banned: !!u.banned, isAdmin: isAdminKey(key), balance: u.balance || 0,
       online: online.has(key), room: online.has(key) ? online.get(key).roomId : null
     }))
@@ -1091,6 +1180,8 @@ async function start() {
   applySettings();
   for (const room of Object.values(rooms)) room.timer = S.JOIN_SECONDS;
   ready = true;
+  deleteOld();
+  setInterval(deleteOld, 10 * 60e3);
   listenTelegram();
   server.listen(PORT, '0.0.0.0', () => console.log(`Bingo running on port ${PORT}`));
 }
