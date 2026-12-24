@@ -32,7 +32,7 @@ let store;                      // the connected database
 const SESSION_DAYS = 30;
 // The game works on this copy in memory; every change is then written to MongoDB.
 const db = { users: Object.create(null), sessions: {}, tx: [], msgs: [] };
-const adminData = { settings: {}, history: [], bots: [] };
+const adminData = { settings: {}, history: [], bots: [], botCfg: { testMode: false } };
 
 // what each collection should contain right now: id -> JSON
 function snapshot() {
@@ -43,7 +43,7 @@ function snapshot() {
     tx: docs(db.tx.map(t => [t.id, t])),
     messages: docs(db.msgs.map(m => [m.id, m])),
     rounds: docs(adminData.history.map(h => [`${h.time}-${h.room}-${h.game}`, h])),
-    settings: docs([['game', adminData.settings]]),
+    settings: docs([['game', adminData.settings], ['bots', adminData.botCfg]]),
     bots: docs(adminData.bots.map(b => [String(b.id), b]))
   };
 }
@@ -78,7 +78,10 @@ async function loadDb() {
   for (const { _id, ...x } of sessions) db.sessions[_id] = x;
   db.tx = tx.map(({ _id, ...t }) => t).sort((a, b) => a.created - b.created);
   adminData.history = rounds.map(({ _id, ...h }) => h).sort((a, b) => a.time - b.time);
-  if (settings[0]) { const { _id, ...v } = settings[0]; adminData.settings = v; }
+  const gameDoc = settings.find(x => x._id === 'game');
+  if (gameDoc) { const { _id, ...v } = gameDoc; adminData.settings = v; }
+  const botDoc = settings.find(x => x._id === 'bots');
+  if (botDoc) { const { _id, ...v } = botDoc; adminData.botCfg = { testMode: false, ...v }; }
   db.msgs = (await all('messages')).map(({ _id, ...m }) => m).sort((a, b) => a.time - b.time);
   adminData.bots = (await all('bots')).map(({ _id, ...b }) => b).sort((a, b) => a.id - b.id);
   Object.assign(written, snapshot());
@@ -233,7 +236,7 @@ function applySettings() {
 function recordRound(room, winner, cardId, money) {
   adminData.history.push({
     time: Date.now(), room: room.id, game: room.game,
-    players: readyPlayers(room).length, bots: (room.botsInRound || []).length, balls: room.called.length,
+    players: readyCount(room), bots: (room.botsInRound || []).length, balls: room.called.length,
     winner: winner || null, cardId: cardId || null,
     pot: (money && money.pot) || 0, prize: (money && money.prize) || 0, house: (money && money.house) || 0
   });
@@ -348,12 +351,17 @@ const rooms = {};
     taken: new Set(),
     bots: new Map(),      // botId -> card number it holds (labelled helpers, see Bots below)
     botsInRound: [],
+    botTimers: new Map(), // botId -> timer that makes the bot sit down a little later
     callTimer: null
   };
 });
 
 const channel = id => `room_${id}`;
 const readyPlayers = room => [...room.players.values()].filter(p => p.cardIds.length > 0);
+// In TEST MODE the bots count as players everywhere (start, player numbers, pot). Otherwise only real players do.
+const testMode = () => !!(adminData.botCfg && adminData.botCfg.testMode);
+const botStake = room => (testMode() ? room.bots.size * Number(room.id) : 0);   // virtual stake the bots put in the pot
+const readyCount = room => readyPlayers(room).length + (testMode() ? room.bots.size : 0);
 
 function publicRoomState(room) {
   return {
@@ -363,12 +371,13 @@ function publicRoomState(room) {
     timer: room.timer,
     game: room.game,
     calledCount: room.called.length,
-    players: room.players.size,
-    ready: readyPlayers(room).length,
+    players: room.players.size + (testMode() ? room.bots.size : 0),
+    ready: readyCount(room),
     bots: room.bots.size,
     stake: Number(room.id),               // ETB per card
-    pot: room.pot,
-    prize: prizeOf(room.pot)              // what the winner would get right now
+    botTest: testMode(),
+    pot: room.pot + botStake(room),
+    prize: prizeOf(room.pot + botStake(room))              // what the winner would get right now
   };
 }
 
@@ -391,9 +400,9 @@ function refundPlayer(room, p) {
 function refundAll(room) { for (const p of room.players.values()) refundPlayer(room, p); }
 
 // ---------- Bots ----------
-// Clearly labelled helpers ("Bot 1" ... "Bot 100"). They hold card numbers so a room looks less empty.
-// They never pay, never claim, never win, never touch the pot or any wallet, and they do NOT count
-// toward the players needed to start a game. The app marks their cards with a robot so players know.
+// Clearly labelled helpers ("Bot 1" ... "Bot 100"); players see a robot on every card a bot holds.
+// Normally they only hold card numbers. In TEST MODE (admin > Bots) they count as players, put a
+// virtual stake in the pot, mark every called number, and win when a pattern completes on their card.
 const BOT_COUNT = 100;
 const FREE_FOR_PLAYERS = 20;          // this many cards always stay free for real players
 function ensureBots() {
@@ -410,21 +419,29 @@ function announceBots(room) {
   io.to(channel(room.id)).emit('taken', [...room.taken]);
   io.to(channel(room.id)).emit('botCards', [...room.bots.values()]);
 }
-// sit down every bot that belongs to this room (only while the room is waiting for players)
+// Each bot sits down at its own random moment before the lobby timer runs out (never all at once).
 function seatBots(room) {
   if (room.phase !== 'JOINING') return;
-  let changed = false;
   for (const b of adminData.bots) {
-    if (b.room !== room.id || b.paused || b.games <= 0 || room.bots.has(b.id)) continue;
-    if (room.taken.size >= CARD_COUNT - FREE_FOR_PLAYERS) break;
-    const free = [];
-    for (let i = 1; i <= CARD_COUNT; i++) if (!room.taken.has(i)) free.push(i);
-    const cardId = free[Math.floor(Math.random() * free.length)];
-    room.bots.set(b.id, cardId); room.taken.add(cardId); changed = true;
+    if (b.room !== room.id || b.paused || b.games <= 0 || room.bots.has(b.id) || room.botTimers.has(b.id)) continue;
+    const span = Math.max(1500, (room.timer - 3) * 1000);
+    const delay = 600 + Math.random() * (span - 600);
+    room.botTimers.set(b.id, setTimeout(() => { room.botTimers.delete(b.id); sitBot(room, b); }, delay));
   }
-  if (changed) announceBots(room);
 }
+function sitBot(room, b) {
+  if (room.phase !== 'JOINING' || b.room !== room.id || b.paused || b.games <= 0 || room.bots.has(b.id)) return;
+  if (room.taken.size >= CARD_COUNT - FREE_FOR_PLAYERS) return;
+  const free = [];
+  for (let i = 1; i <= CARD_COUNT; i++) if (!room.taken.has(i)) free.push(i);
+  const cardId = free[Math.floor(Math.random() * free.length)];
+  room.bots.set(b.id, cardId); room.taken.add(cardId);
+  announceBots(room);
+}
+function clearBotTimers(room) { room.botTimers.forEach(clearTimeout); room.botTimers.clear(); }
 function unseatBot(room, id) {
+  const t = room.botTimers.get(id);
+  if (t) { clearTimeout(t); room.botTimers.delete(id); }
   const cardId = room.bots.get(id);
   if (cardId === undefined) return;
   room.bots.delete(id); room.taken.delete(cardId);
@@ -451,6 +468,47 @@ function botStatus(b) {
   return room.phase === 'PLAYING' ? 'playing' : 'waiting';
 }
 
+// Pays out a finished round. who = { name, key } for a player, { name, bot: true } for a bot.
+// The pot is the real stakes plus (in test mode) the bots' virtual stakes. Nobody is refunded.
+function declareWinner(room, who, winId, pattern) {
+  clearInterval(room.callTimer);
+  room.phase = 'ENDED';
+  const pot = room.pot + botStake(room), prize = prizeOf(pot), house = pot - prize;
+  const winner = who.key && db.users[who.key];
+  if (winner && prize > 0) {
+    winner.balance = (winner.balance || 0) + prize;
+    addTx(who.key, 'win', prize, { room: room.id, status: 'done' });
+  }
+  for (const q of room.players.values()) q.paid = 0;
+  room.pot = 0;
+  saveDb();
+  recordRound(room, who.name, winId, { pot, prize, house });
+  if (who.key) notifyWallet(who.key, `You won ${prize} ETB!`);
+  io.to(channel(room.id)).emit('winner', {
+    name: who.name, bot: !!who.bot, cardId: winId, card: cards[winId], pattern, called: room.called, prize
+  });
+  setTimeout(() => resetRoom(room), S.RESET_MS);
+}
+// Test mode: after each ball, a bot whose card just completed a pattern shouts BINGO a moment later.
+// A real player who presses BINGO first still wins.
+function botCheck(room) {
+  const n = room.called.length, last = room.called[n - 1];
+  const found = [];
+  for (const [botId, cardId] of room.bots) {
+    if (!room.botsInRound.includes(botId)) continue;
+    const lines = room.rules.lines.filter(sh => sh.some(([c, r]) => cards[cardId][c][r] === last));
+    const pattern = findWinningPattern(cards[cardId], room.called, room.called, lines);
+    if (pattern) found.push({ botId, cardId, pattern });
+  }
+  if (!found.length) return;
+  const w = found[Math.floor(Math.random() * found.length)];
+  setTimeout(() => {
+    if (room.phase !== 'PLAYING' || room.called.length !== n) return;   // someone else won, or the next ball came
+    const b = botById(w.botId);
+    declareWinner(room, { name: b ? b.name : `Bot ${w.botId}`, bot: true }, w.cardId, w.pattern);
+  }, 800 + Math.random() * 1200);
+}
+
 function resetRoom(room) {
   clearInterval(room.callTimer);
   if (room.phase === 'ENDED') countBotGames(room);   // a finished round is one game for each bot that sat in it
@@ -460,6 +518,7 @@ function resetRoom(room) {
   room.called = [];
   room.pool = [];
   room.taken.clear();
+  clearBotTimers(room);
   room.bots.clear();
   room.pot = 0;
   // keep connected players, drop disconnected ones, clear everyone's card
@@ -478,7 +537,7 @@ function startGame(room) {
   room.game++;
   room.called = [];
   room.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
-  io.to(channel(room.id)).emit('gameStarted', { game: room.game, players: readyPlayers(room).length, bots: room.botsInRound.length, ...room.rules });
+  io.to(channel(room.id)).emit('gameStarted', { game: room.game, players: readyCount(room), bots: room.botsInRound.length, botTest: testMode(), ...room.rules });
 
   room.callTimer = setInterval(() => {
     if (room.pool.length === 0) {
@@ -495,11 +554,13 @@ function startGame(room) {
     io.to(channel(room.id)).emit('ball', {
       ball,
       gameNo: room.game,
-      players: readyPlayers(room).length,
+      players: readyCount(room),
       bots: room.botsInRound.length,
+      botTest: testMode(),
       count: room.called.length,
       history: room.called.slice(-5)
     });
+    if (testMode() && room.bots.size) botCheck(room);      // test mode: bots can win too
   }, S.CALL_MS);
 }
 
@@ -508,14 +569,14 @@ setInterval(() => {
   for (const room of Object.values(rooms)) {
     if (room.phase === 'JOINING') {
       room.timer--;
-      const ready = readyPlayers(room).length;
+      const ready = readyCount(room);
       if (room.timer <= 0) {
         if (ready >= S.MIN_PLAYERS) startGame(room);
         else if (ready === 1) {
           io.to(channel(room.id)).emit('notice', 'Not enough players! Your stake was returned. Starting over.');
           refundAll(room);
           resetRoom(room);
-        } else room.timer = S.JOIN_SECONDS;
+        } else { room.timer = S.JOIN_SECONDS; seatBots(room); }
       }
     }
   }
@@ -687,29 +748,7 @@ io.on('connection', socket => {
       return;
     }
 
-    clearInterval(room.callTimer);
-    room.phase = 'ENDED';
-    // pay the winner: the pot minus the house share
-    const pot = room.pot, prize = prizeOf(pot), house = pot - prize;
-    const winner = db.users[p.playerId];
-    if (winner && prize > 0) {
-      winner.balance = (winner.balance || 0) + prize;
-      addTx(p.playerId, 'win', prize, { room: room.id, status: 'done' });
-    }
-    for (const q of room.players.values()) q.paid = 0;
-    room.pot = 0;
-    saveDb();
-    recordRound(room, p.name, winId, { pot, prize, house });
-    notifyWallet(p.playerId, `You won ${prize} ETB!`);
-    io.to(channel(room.id)).emit('winner', {
-      name: p.name,
-      cardId: winId,
-      card,
-      pattern,
-      called: room.called,
-      prize
-    });
-    setTimeout(() => resetRoom(room), S.RESET_MS);
+    declareWinner(room, { name: p.name, key: p.playerId }, winId, pattern);
   });
 
   socket.on('leaveRoom', () => detach(true));
@@ -718,7 +757,7 @@ io.on('connection', socket => {
     const room = currentRoom();
     detach(false);
     // if everybody left mid-game, don't keep calling numbers into the void
-    if (room && room.phase === 'PLAYING' && [...room.players.values()].every(p => !p.socketId)) {
+    if (room && room.phase === 'PLAYING' && [...room.players.values()].every(p => !p.socketId) && !(testMode() && room.bots.size)) {
       refundAll(room);
       resetRoom(room);
     }
@@ -1270,10 +1309,16 @@ app.post('/api/admin/settings', requireAdmin, (req, res) => {
   res.json({ ok: true, settings: S });
 });
 
-// ----- 5b. bots (labelled helpers: no money, never win) -----
+// ----- 5b. bots (labelled helpers; in test mode they count as players and can win) -----
 const botView = b => ({ id: b.id, name: b.name, room: b.room, games: b.games, played: b.played, paused: !!b.paused, status: botStatus(b) });
 app.get('/api/admin/bots', requireAdmin, (_req, res) => {
-  res.json({ bots: adminData.bots.map(botView), rooms: Object.values(rooms).map(r => ({ id: r.id, bots: r.bots.size })) });
+  res.json({ testMode: testMode(), bots: adminData.bots.map(botView), rooms: Object.values(rooms).map(r => ({ id: r.id, bots: r.bots.size })) });
+});
+// test mode on/off: bots count as players, pay a virtual stake and can win
+app.post('/api/admin/bots/test', requireAdmin, (req, res) => {
+  adminData.botCfg.testMode = !!(req.body && req.body.on);
+  saveDb();
+  res.json({ ok: true, testMode: testMode() });
 });
 // add N free bots to a room, each to play a number of games
 app.post('/api/admin/bots/add', requireAdmin, (req, res) => {
