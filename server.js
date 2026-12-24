@@ -975,19 +975,34 @@ async function listenTelegram() {
 }
 
 // ----- payment accounts (editable by the admin) -----
+const BANK_IDS = ['telebirr', 'cbe', 'boa'];
 function payInfo() {
-  return adminData.settings.PAY || { holder: 'Yohannes Tedros', telebirr: DEPOSIT_NUMBER, cbe: '1000264388914', boa: '205702083' };
+  const p = { holder: 'Yohannes Tedros', telebirr: DEPOSIT_NUMBER, cbe: '1000264388914', boa: '205702083', ...adminData.settings.PAY };
+  for (const k of BANK_IDS) p[k + 'Name'] = p[k + 'Name'] || p.holder;
+  return p;
 }
 app.get('/api/admin/pay', requireAdmin, (_req, res) => res.json(payInfo()));
 app.post('/api/admin/pay', requireAdmin, (req, res) => {
-  const pay = {};
-  for (const k of ['holder', 'telebirr', 'cbe', 'boa']) pay[k] = String((req.body && req.body[k]) || '').trim().slice(0, 60);
-  if (!pay.holder || ['telebirr', 'cbe', 'boa'].some(k => !/^\+?[0-9]{6,20}$/.test(pay[k]))) {
-    return res.status(400).json({ error: 'Enter a name, and digits only for the three numbers.' });
-  }
-  adminData.settings = { ...adminData.settings, PAY: pay };
+  const { bank } = req.body || {};
+  const name = String(req.body.name || '').trim().slice(0, 60), number = String(req.body.number || '').replace(/[\s-]/g, '');
+  if (!BANK_IDS.includes(bank) || !name || !/^\+?[0-9]{6,20}$/.test(number)) return res.status(400).json({ error: 'Enter a name and an account number (digits only).' });
+  adminData.settings = { ...adminData.settings, PAY: { ...payInfo(), [bank]: number, [bank + 'Name']: name } };
   saveDb();
   res.json({ ok: true });
+});
+
+// ----- admin adds or removes money -----
+app.post('/api/admin/users/balance', requireAdmin, (req, res) => {
+  const key = String(req.body.username || '').toLowerCase(), user = db.users[key];
+  const amount = parseAmount(req.body.amount), add = req.body.action === 'add';
+  if (!user) return res.status(404).json({ error: 'No such account.' });
+  if (!amount || !['add', 'remove'].includes(req.body.action)) return res.status(400).json({ error: 'Enter a whole amount.' });
+  if (!add && amount > (user.balance || 0)) return res.status(400).json({ error: 'The balance is lower than that.' });
+  user.balance = (user.balance || 0) + (add ? amount : -amount);
+  addTx(key, add ? 'credit' : 'debit', amount, { status: 'done', by: req.admin.username });
+  saveDb();
+  notifyWallet(key, `Admin ${add ? 'added' : 'removed'} ${amount} ETB.`);
+  res.json({ ok: true, balance: user.balance });
 });
 
 // ----- phone number (asked once from accounts that have none) -----
@@ -1008,7 +1023,10 @@ function addMsg(user, from, text) {
 const cleanText = v => String(v || '').trim().slice(0, 500);
 app.get('/api/messages', requireUser, (req, res) => {
   const list = threadOf(req.user.key), unread = list.filter(m => m.from === 'admin' && !m.read);
-  if (req.query && req.query.peek) return res.json({ unread: unread.length });
+  if (req.query && req.query.peek) {
+    const mine = isAdminKey(req.user.key) ? db.msgs.filter(m => m.from === 'user' && !m.read) : unread;
+    return res.json({ unread: mine.length });
+  }
   unread.forEach(m => { m.read = true; });
   if (unread.length) saveDb();
   res.json({ list });
@@ -1020,9 +1038,19 @@ app.post('/api/messages', requireUser, (req, res) => {
   addMsg(req.user.key, 'user', text);
   res.json({ ok: true });
 });
-app.get('/api/admin/messages', requireAdmin, (_req, res) => {
-  res.json(db.msgs.filter(m => m.time > Date.now() - KEEP_MS)
-    .map(m => ({ ...m, username: (db.users[m.user] || {}).username || m.user, phone: (db.users[m.user] || {}).phone || '' })));
+app.get('/api/admin/chats', requireAdmin, (_req, res) => {
+  res.json(Object.entries(db.users).map(([key, u]) => {
+    const list = threadOf(key), last = list[list.length - 1];
+    return { username: u.username, phone: u.phone || '', time: last ? last.time : 0, text: last ? last.text : '',
+      unread: list.filter(m => m.from === 'user' && !m.read).length };
+  }).sort((x, y) => y.time - x.time || x.username.localeCompare(y.username)));
+});
+app.get('/api/admin/messages', requireAdmin, (req, res) => {
+  const list = threadOf(String(req.query.user || '').toLowerCase());
+  const unread = list.filter(m => m.from === 'user' && !m.read);
+  unread.forEach(m => { m.read = true; });
+  if (unread.length) saveDb();
+  res.json({ list });
 });
 app.post('/api/admin/messages', requireAdmin, (req, res) => {
   const key = String((req.body && req.body.username) || '').trim().toLowerCase(), text = cleanText(req.body && req.body.text);
