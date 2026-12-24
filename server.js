@@ -414,7 +414,7 @@ function startGame(room) {
       return;
     }
     const ball = room.pool.pop(); // random draw (pool is shuffled)
-    room.called.push(ball);
+    room.called.push(ball); room.lastBallAt = Date.now();
     io.to(channel(room.id)).emit('ball', {
       ball,
       gameNo: room.game,
@@ -551,6 +551,26 @@ io.on('connection', socket => {
     io.to(channel(room.id)).emit('taken', [...room.taken]);
   });
 
+  // the X on a locked card: give it back and refund it, only before the game starts
+  socket.on('cancelCard', cardId => {
+    const room = currentRoom();
+    const p = currentPlayer();
+    const id = Number(cardId);
+    if (!room || !p || room.phase !== 'JOINING' || !p.cardIds.includes(id)) return;
+    const user = db.users[p.playerId];
+    if (!user) return;
+    const stake = Number(room.id);
+    user.balance = (user.balance || 0) + stake;
+    p.paid -= stake; room.pot -= stake;
+    p.cardIds = p.cardIds.filter(x => x !== id);
+    room.taken.delete(id);
+    addTx(p.playerId, 'refund', stake, { room: room.id, status: 'done' });
+    saveDb();
+    notifyWallet(p.playerId);
+    socket.emit('cardCancelled', p.cardIds);
+    io.to(channel(room.id)).emit('taken', [...room.taken]);
+  });
+
   socket.on('claimBingo', payload => {
     const room = currentRoom();
     const p = currentPlayer();
@@ -563,15 +583,21 @@ io.on('connection', socket => {
     const toCheck = (wanted ? p.cardIds.filter(id => id === wanted) : p.cardIds).filter(id => !p.blocked.has(id));
     if (!toCheck.length) return;
 
+    // BINGO only counts if the LAST called number completes it. A press made just as a new
+    // number arrived (under 1.5 s, not yet on the player's screen) is judged without that number.
+    let list = room.called;
+    if (payload && payload.seen === list.length - 1 && Date.now() - room.lastBallAt < 1500) list = list.slice(0, -1);
+    const last = list[list.length - 1];
+    const fresh = id => room.rules.lines.filter(sh => sh.some(([c, r]) => cards[id][c][r] === last));
     let winId = null, pattern = null;
     for (const id of toCheck) {
-      pattern = findWinningPattern(cards[id], room.called, marks.map(Number), room.rules.lines);
+      pattern = findWinningPattern(cards[id], list, marks.map(Number), fresh(id));
       if (pattern) { winId = id; break; }
     }
     const card = winId && cards[winId];
     if (!pattern) {
       // the numbers were called but not all tapped: only remind the player
-      if (toCheck.some(id => findWinningPattern(cards[id], room.called, room.called, room.rules.lines))) {
+      if (toCheck.some(id => findWinningPattern(cards[id], list, list, fresh(id)))) {
         return socket.emit('notice', 'Not a bingo yet. Check that your squares are called and marked.');
       }
       // wrong BINGO: lock the card for this round and tell the whole room
