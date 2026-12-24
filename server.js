@@ -32,7 +32,7 @@ let store;                      // the connected database
 const SESSION_DAYS = 30;
 // The game works on this copy in memory; every change is then written to MongoDB.
 const db = { users: Object.create(null), sessions: {}, tx: [], msgs: [] };
-const adminData = { settings: {}, history: [] };
+const adminData = { settings: {}, history: [], bots: [] };
 
 // what each collection should contain right now: id -> JSON
 function snapshot() {
@@ -43,7 +43,8 @@ function snapshot() {
     tx: docs(db.tx.map(t => [t.id, t])),
     messages: docs(db.msgs.map(m => [m.id, m])),
     rounds: docs(adminData.history.map(h => [`${h.time}-${h.room}-${h.game}`, h])),
-    settings: docs([['game', adminData.settings]])
+    settings: docs([['game', adminData.settings]]),
+    bots: docs(adminData.bots.map(b => [String(b.id), b]))
   };
 }
 const written = {};             // what MongoDB already has
@@ -79,8 +80,10 @@ async function loadDb() {
   adminData.history = rounds.map(({ _id, ...h }) => h).sort((a, b) => a.time - b.time);
   if (settings[0]) { const { _id, ...v } = settings[0]; adminData.settings = v; }
   db.msgs = (await all('messages')).map(({ _id, ...m }) => m).sort((a, b) => a.time - b.time);
+  adminData.bots = (await all('bots')).map(({ _id, ...b }) => b).sort((a, b) => a.id - b.id);
   Object.assign(written, snapshot());
   await importOldFiles();
+  ensureBots();            // creates Bot 1 ... Bot 100 the first time
 }
 
 // One time only: copy the old users.json / admin-data.json / receipts into MongoDB, if they are there.
@@ -230,7 +233,7 @@ function applySettings() {
 function recordRound(room, winner, cardId, money) {
   adminData.history.push({
     time: Date.now(), room: room.id, game: room.game,
-    players: readyPlayers(room).length, balls: room.called.length,
+    players: readyPlayers(room).length, bots: (room.botsInRound || []).length, balls: room.called.length,
     winner: winner || null, cardId: cardId || null,
     pot: (money && money.pot) || 0, prize: (money && money.prize) || 0, house: (money && money.house) || 0
   });
@@ -343,6 +346,8 @@ const rooms = {};
     players: new Map(), // playerId -> { playerId, name, socketId, cardIds, paid }
     pot: 0,             // ETB collected from stakes this round
     taken: new Set(),
+    bots: new Map(),      // botId -> card number it holds (labelled helpers, see Bots below)
+    botsInRound: [],
     callTimer: null
   };
 });
@@ -360,6 +365,7 @@ function publicRoomState(room) {
     calledCount: room.called.length,
     players: room.players.size,
     ready: readyPlayers(room).length,
+    bots: room.bots.size,
     stake: Number(room.id),               // ETB per card
     pot: room.pot,
     prize: prizeOf(room.pot)              // what the winner would get right now
@@ -384,13 +390,77 @@ function refundPlayer(room, p) {
 }
 function refundAll(room) { for (const p of room.players.values()) refundPlayer(room, p); }
 
+// ---------- Bots ----------
+// Clearly labelled helpers ("Bot 1" ... "Bot 100"). They hold card numbers so a room looks less empty.
+// They never pay, never claim, never win, never touch the pot or any wallet, and they do NOT count
+// toward the players needed to start a game. The app marks their cards with a robot so players know.
+const BOT_COUNT = 100;
+const FREE_FOR_PLAYERS = 20;          // this many cards always stay free for real players
+function ensureBots() {
+  const have = new Set(adminData.bots.map(b => b.id));
+  let added = false;
+  for (let i = 1; i <= BOT_COUNT; i++) {
+    if (!have.has(i)) { adminData.bots.push({ id: i, name: `Bot ${i}`, room: null, games: 0, played: 0, paused: false }); added = true; }
+  }
+  adminData.bots.sort((a, b) => a.id - b.id);
+  if (added) saveDb();
+}
+const botById = id => adminData.bots.find(b => b.id === id);
+function announceBots(room) {
+  io.to(channel(room.id)).emit('taken', [...room.taken]);
+  io.to(channel(room.id)).emit('botCards', [...room.bots.values()]);
+}
+// sit down every bot that belongs to this room (only while the room is waiting for players)
+function seatBots(room) {
+  if (room.phase !== 'JOINING') return;
+  let changed = false;
+  for (const b of adminData.bots) {
+    if (b.room !== room.id || b.paused || b.games <= 0 || room.bots.has(b.id)) continue;
+    if (room.taken.size >= CARD_COUNT - FREE_FOR_PLAYERS) break;
+    const free = [];
+    for (let i = 1; i <= CARD_COUNT; i++) if (!room.taken.has(i)) free.push(i);
+    const cardId = free[Math.floor(Math.random() * free.length)];
+    room.bots.set(b.id, cardId); room.taken.add(cardId); changed = true;
+  }
+  if (changed) announceBots(room);
+}
+function unseatBot(room, id) {
+  const cardId = room.bots.get(id);
+  if (cardId === undefined) return;
+  room.bots.delete(id); room.taken.delete(cardId);
+  room.botsInRound = room.botsInRound.filter(x => x !== id);
+  announceBots(room);
+}
+// one finished round = one game used up for every bot that sat in it
+function countBotGames(room) {
+  for (const id of room.botsInRound) {
+    const b = botById(id);
+    if (!b) continue;
+    b.played++;
+    b.games = Math.max(0, b.games - 1);
+    if (b.games === 0) b.room = null;
+  }
+  if (room.botsInRound.length) saveDb();
+}
+function botStatus(b) {
+  if (b.games <= 0) return b.played ? 'done' : 'idle';
+  if (b.paused) return 'paused';
+  const room = b.room && rooms[b.room];
+  if (!room) return 'idle';
+  if (!room.bots.has(b.id)) return 'queued';
+  return room.phase === 'PLAYING' ? 'playing' : 'waiting';
+}
+
 function resetRoom(room) {
   clearInterval(room.callTimer);
+  if (room.phase === 'ENDED') countBotGames(room);   // a finished round is one game for each bot that sat in it
+  room.botsInRound = [];
   room.phase = 'JOINING';
   room.timer = S.JOIN_SECONDS;
   room.called = [];
   room.pool = [];
   room.taken.clear();
+  room.bots.clear();
   room.pot = 0;
   // keep connected players, drop disconnected ones, clear everyone's card
   for (const [pid, p] of room.players) {
@@ -398,15 +468,17 @@ function resetRoom(room) {
     else { p.cardIds = []; p.paid = 0; p.blocked = new Set(); }
   }
   io.to(channel(room.id)).emit('newRound', { game: room.game, timer: room.timer, ...rulesNow() });
+  seatBots(room);
 }
 
 function startGame(room) {
   room.phase = 'PLAYING';
   room.rules = rulesNow();           // fixed for the whole round
+  room.botsInRound = [...room.bots.keys()];
   room.game++;
   room.called = [];
   room.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
-  io.to(channel(room.id)).emit('gameStarted', { game: room.game, players: readyPlayers(room).length, ...room.rules });
+  io.to(channel(room.id)).emit('gameStarted', { game: room.game, players: readyPlayers(room).length, bots: room.botsInRound.length, ...room.rules });
 
   room.callTimer = setInterval(() => {
     if (room.pool.length === 0) {
@@ -424,6 +496,7 @@ function startGame(room) {
       ball,
       gameNo: room.game,
       players: readyPlayers(room).length,
+      bots: room.botsInRound.length,
       count: room.called.length,
       history: room.called.slice(-5)
     });
@@ -507,6 +580,7 @@ io.on('connection', socket => {
     socket.emit('roomJoined', {
       room: publicRoomState(room),
       taken: [...room.taken],
+      botCards: [...room.bots.values()],
       called: room.called,
       cardIds: p.cardIds,
       blocked: [...(p.blocked || [])],
@@ -1196,6 +1270,63 @@ app.post('/api/admin/settings', requireAdmin, (req, res) => {
   res.json({ ok: true, settings: S });
 });
 
+// ----- 5b. bots (labelled helpers: no money, never win) -----
+const botView = b => ({ id: b.id, name: b.name, room: b.room, games: b.games, played: b.played, paused: !!b.paused, status: botStatus(b) });
+app.get('/api/admin/bots', requireAdmin, (_req, res) => {
+  res.json({ bots: adminData.bots.map(botView), rooms: Object.values(rooms).map(r => ({ id: r.id, bots: r.bots.size })) });
+});
+// add N free bots to a room, each to play a number of games
+app.post('/api/admin/bots/add', requireAdmin, (req, res) => {
+  const { room: roomId, count, games } = req.body || {};
+  const room = rooms[roomId], n = Number(count), g = Number(games);
+  if (!room) return res.status(400).json({ error: 'Choose a room.' });
+  if (!Number.isInteger(n) || n < 1 || n > BOT_COUNT) return res.status(400).json({ error: 'How many bots: 1 to 100.' });
+  if (!Number.isInteger(g) || g < 1 || g > 1000) return res.status(400).json({ error: 'Games each: 1 to 1000.' });
+  const free = adminData.bots.filter(b => !b.room || b.games <= 0);
+  if (free.length < n) return res.status(400).json({ error: `Only ${free.length} bots are free.` });
+  const picked = free.slice(0, n);
+  picked.forEach(b => { b.room = room.id; b.games = g; b.paused = false; });
+  seatBots(room);
+  saveDb();
+  res.json({ ok: true, added: picked.map(b => b.id) });
+});
+// pause or resume one bot ({ id }), or every bot that has a room ({ all: true, paused: true/false })
+app.post('/api/admin/bots/pause', requireAdmin, (req, res) => {
+  const { id, paused, all } = req.body || {};
+  const targets = all ? adminData.bots.filter(b => b.room) : adminData.bots.filter(b => b.id === Number(id));
+  if (!targets.length) return res.status(404).json({ error: 'No such bot.' });
+  const touched = new Set();
+  for (const b of targets) {
+    b.paused = typeof paused === 'boolean' ? paused : !b.paused;
+    const room = b.room && rooms[b.room];
+    if (!room) continue;
+    if (b.paused && room.phase === 'JOINING') unseatBot(room, b.id);   // a running game finishes first
+    touched.add(room);
+  }
+  touched.forEach(seatBots);
+  saveDb();
+  res.json({ ok: true });
+});
+// rename a bot, change how many games it has left (add or remove), or move it to another room
+app.post('/api/admin/bots/edit', requireAdmin, (req, res) => {
+  const { id, name, games, room: roomId } = req.body || {};
+  const b = adminData.bots.find(x => x.id === Number(id));
+  if (!b) return res.status(404).json({ error: 'No such bot.' });
+  const nm = String(name === undefined ? b.name : name).replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16);
+  if (!nm) return res.status(400).json({ error: 'Enter a name.' });
+  const g = games === undefined ? b.games : Number(games);
+  if (!Number.isInteger(g) || g < 0 || g > 1000) return res.status(400).json({ error: 'Games must be 0 to 1000.' });
+  const target = roomId === undefined ? b.room : (roomId === '' ? null : String(roomId));
+  if (target && !rooms[target]) return res.status(400).json({ error: 'No such room.' });
+  if (g > 0 && !target) return res.status(400).json({ error: 'Pick a room for a bot that has games to play.' });
+  const oldRoom = b.room && rooms[b.room];
+  b.name = nm; b.games = g; b.room = g > 0 ? target : null;
+  if (oldRoom && (oldRoom.id !== b.room)) unseatBot(oldRoom, b.id);
+  [oldRoom, b.room && rooms[b.room]].filter(Boolean).forEach(seatBots);
+  saveDb();
+  res.json({ ok: true, bot: botView(b) });
+});
+
 // ----- 5. round history -----
 app.get('/api/admin/history', requireAdmin, (_req, res) => {
   res.json(adminData.history.slice(-100).reverse());
@@ -1206,7 +1337,7 @@ let ready = false;
 async function start() {
   await loadDb();               // never accept players before the data is loaded
   applySettings();
-  for (const room of Object.values(rooms)) room.timer = S.JOIN_SECONDS;
+  for (const room of Object.values(rooms)) { room.timer = S.JOIN_SECONDS; seatBots(room); }
   ready = true;
   deleteOld();
   setInterval(deleteOld, 10 * 60e3);
