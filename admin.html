@@ -95,6 +95,7 @@
 
     <div class="tabs" id="tabs">
       <button data-tab="rooms" class="on">Live rooms</button>
+      <button data-tab="bots">Bots</button>
       <button data-tab="payments">Payments <span id="pay-badge" class="badge b-ban" style="display:none;"></span></button>
       <button data-tab="accounts">Accounts</button>
       <button data-tab="announce">Announce</button>
@@ -191,6 +192,47 @@
       <div class="card">
         <h3>✉️ Messages (deleted after 3 days)</h3>
         <div id="m-host"></div>
+      </div>
+    </div>
+
+    <!-- BOTS -->
+    <div class="panel" id="panel-bots">
+      <div class="card">
+        <h3>Add bots to a room</h3>
+        <div class="muted">Bots are labelled helpers (Bot 1 to Bot 100). Players see a robot on the cards they hold. Bots never pay, never claim a win and can't win, and they don't count toward the players needed to start. One finished round uses up one game.</div>
+        <div class="grid2">
+          <div><label for="bot-room">Room</label><select id="bot-room"><option value="10">Room 10</option><option value="20">Room 20</option><option value="50">Room 50</option><option value="100">Room 100</option></select></div>
+          <div><label for="bot-count">How many bots</label><input id="bot-count" type="number" min="1" max="100" value="10"></div>
+          <div><label for="bot-games">Games each</label><input id="bot-games" type="number" min="1" max="1000" value="5"></div>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <button class="btn" onclick="addBots()">Add and start</button>
+          <button class="btn grey" onclick="pauseAllBots(true)">⏸ Pause all</button>
+          <button class="btn gold" onclick="pauseAllBots(false)">▶ Resume all</button>
+        </div>
+        <div class="msg" id="bot-msg"></div>
+        <div class="muted" id="bot-rooms"></div>
+      </div>
+      <div class="card">
+        <h3>All bots <button class="btn grey" onclick="loadBots()">Refresh</button></h3>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>#</th><th>Name</th><th>Room</th><th>Status</th><th>Games left</th><th>Played</th><th></th></tr></thead>
+            <tbody id="bots"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="overlay" id="bot-edit">
+        <div class="box">
+          <h3 style="margin-top:0;color:var(--gold);">Edit bot</h3>
+          <label for="be-name">Name</label><input id="be-name" type="text" maxlength="16">
+          <label for="be-games">Games left</label>
+          <div class="row" style="flex-wrap:nowrap;"><button class="btn grey" onclick="botGames(-1)" aria-label="One game less">−</button><input id="be-games" type="number" min="0" max="1000" style="text-align:center;"><button class="btn" onclick="botGames(1)" aria-label="One game more">+</button></div>
+          <label for="be-room">Room</label>
+          <select id="be-room"><option value="">None</option><option value="10">Room 10</option><option value="20">Room 20</option><option value="50">Room 50</option><option value="100">Room 100</option></select>
+          <div class="msg" id="be-msg"></div>
+          <div class="row" style="justify-content:center;margin-top:8px;"><button class="btn" onclick="saveBot()">Save</button><button class="btn grey" onclick="closeBotEdit()">Cancel</button></div>
+        </div>
       </div>
     </div>
 
@@ -311,6 +353,7 @@ function openTab(name) {
   if (name === 'settings') { loadSettings(); loadPatterns(); loadPay(); }
   if (name === 'messages') inbox($('m-host'), api, true);
   if (name === 'history') loadHistory();
+  if (name === 'bots') { loadBots(); timers.push(setInterval(loadBots, 4000)); }
 }
 $('tabs').addEventListener('click', e => { if (e.target.dataset.tab) openTab(e.target.dataset.tab); });
 
@@ -322,6 +365,51 @@ async function loadOverview() {
     $('stats').innerHTML = box(o.online, 'Online now') + box(o.inRooms, 'In rooms') + box(o.users, 'Accounts') +
       box(o.pendingPayments, 'Pending payments') + box(o.banned, 'Banned') + box(o.house24h + ' / ' + o.houseTotal, 'House ETB (24h / all)') + box(o.gamesToday, 'Games (24h)') + box(o.gamesTotal, 'Games logged');
   } catch (_) {}
+}
+
+// ---------- bots ----------
+const BOT_STATUS = { idle: 'Idle', waiting: 'In lobby', playing: 'Playing', queued: 'Joins next round', paused: 'Paused', done: 'Finished' };
+let botList = [], botEditId = null;
+async function loadBots() {
+  try {
+    const d = await api('GET', '/api/admin/bots');
+    botList = d.bots;
+    $('bot-rooms').textContent = d.rooms.map(r => 'Room ' + r.id + ': ' + r.bots + ' bots seated').join('   ·   ');
+    $('bots').innerHTML = botList.map(b => '<tr><td>' + b.id + '</td><td><b>' + esc(b.name) + '</b></td><td>' + (b.room ? 'Room ' + esc(b.room) : '-') + '</td><td>' +
+      esc(BOT_STATUS[b.status] || b.status) + '</td><td>' + b.games + '</td><td>' + b.played + '</td><td><div class="row">' +
+      '<button class="btn ' + (b.paused ? 'gold' : 'grey') + '" ' + (b.room ? '' : 'disabled ') + 'title="' + (b.paused ? 'Resume' : 'Pause') + '" aria-label="' + (b.paused ? 'Resume ' : 'Pause ') + esc(b.name) + '" onclick="toggleBot(' + b.id + ')">' + (b.paused ? '▶' : '⏸') + '</button>' +
+      '<button class="btn" title="Edit" aria-label="Edit ' + esc(b.name) + '" onclick="editBot(' + b.id + ')">✎</button></div></td></tr>').join('');
+  } catch (_) {}
+}
+async function addBots() {
+  try {
+    const d = await api('POST', '/api/admin/bots/add', { room: $('bot-room').value, count: Number($('bot-count').value), games: Number($('bot-games').value) });
+    setMsg('bot-msg', d.added.length + ' bots added to Room ' + $('bot-room').value + '.', true);
+    loadBots();
+  } catch (e) { setMsg('bot-msg', e.message, false); }
+}
+async function toggleBot(id) {
+  try { await api('POST', '/api/admin/bots/pause', { id }); setMsg('bot-msg', ''); loadBots(); }
+  catch (e) { setMsg('bot-msg', e.message, false); }
+}
+async function pauseAllBots(paused) {
+  try { await api('POST', '/api/admin/bots/pause', { all: true, paused }); setMsg('bot-msg', paused ? 'All bots paused.' : 'All bots resumed.', true); loadBots(); }
+  catch (e) { setMsg('bot-msg', e.message, false); }
+}
+function editBot(id) {
+  const b = botList.find(x => x.id === id); if (!b) return;
+  botEditId = id;
+  $('be-name').value = b.name; $('be-games').value = b.games; $('be-room').value = b.room || '';
+  setMsg('be-msg', '');
+  $('bot-edit').style.display = 'flex';
+}
+function closeBotEdit() { $('bot-edit').style.display = 'none'; botEditId = null; }
+function botGames(delta) { $('be-games').value = Math.max(0, Math.min(1000, (Number($('be-games').value) || 0) + delta)); }
+async function saveBot() {
+  try {
+    await api('POST', '/api/admin/bots/edit', { id: botEditId, name: $('be-name').value, games: Number($('be-games').value), room: $('be-room').value });
+    closeBotEdit(); loadBots();
+  } catch (e) { setMsg('be-msg', e.message, false); }
 }
 
 // ---------- 2. live rooms ----------
