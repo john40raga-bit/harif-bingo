@@ -86,6 +86,7 @@
       <button data-tab="accounts">Accounts</button>
       <button data-tab="announce">Announce</button>
       <button data-tab="settings">Settings</button>
+      <button data-tab="messages">Messages</button>
       <button data-tab="history">History</button>
     </div>
 
@@ -151,6 +152,10 @@
     <!-- SETTINGS -->
     <div class="panel" id="panel-settings">
       <div class="card">
+        <h3>🏦 Payment accounts</h3>
+        <input id="p-holder" placeholder="Account name"><input id="p-telebirr" placeholder="telebirr number"><input id="p-cbe" placeholder="CBE account"><input id="p-boa" placeholder="Abyssinia account">
+        <button class="btn" onclick="savePay()">SAVE ACCOUNTS</button>
+        <div class="msg" id="p-msg"></div>
         <h3>⚙️ Game settings</h3>
         <div class="grid2" id="settings-form"></div>
         <div class="row" style="margin-top:14px;">
@@ -165,6 +170,17 @@
         <div id="pat-list" style="margin:10px 0;"></div>
         <button class="btn" onclick="savePatterns()">SAVE PATTERNS</button>
         <div class="msg" id="pat-msg"></div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-messages">
+      <div class="card">
+        <h3>✉️ Private messages (deleted after 3 days)</h3>
+        <input id="m-user" placeholder="Player username">
+        <input id="m-text" maxlength="500" placeholder="Message">
+        <button class="btn" onclick="sendMsg()">SEND</button>
+        <div class="msg" id="m-msg"></div>
+        <div id="m-list"></div>
       </div>
     </div>
 
@@ -280,9 +296,10 @@ function openTab(name) {
   loadOverview(); timers.push(setInterval(loadOverview, 10000));
   if (name === 'rooms') { loadRooms(); timers.push(setInterval(loadRooms, 3000)); }
   if (name === 'accounts') loadUsers();
-  if (name === 'payments') { loadPayments(); timers.push(setInterval(loadPayments, 5000)); }
+  if (name === 'payments') { document.querySelectorAll('.why').forEach(x => x.remove()); loadPayments(); timers.push(setInterval(loadPayments, 5000)); }
   if (name === 'announce') buildAnnounce();
-  if (name === 'settings') { loadSettings(); loadPatterns(); }
+  if (name === 'settings') { loadSettings(); loadPatterns(); loadPay(); }
+  if (name === 'messages') { loadMsgs(); timers.push(setInterval(loadMsgs, 10000)); }
   if (name === 'history') loadHistory();
 }
 $('tabs').addEventListener('click', e => { if (e.target.dataset.tab) openTab(e.target.dataset.tab); });
@@ -337,6 +354,7 @@ $('rooms').addEventListener('click', async e => {
 
 // ---------- payments ----------
 async function loadPayments() {
+  if (document.querySelector('.why')) return;      // do not wipe a reason being typed
   try {
     const d = await api('GET', '/api/admin/payments');
     const type = t => t === 'deposit' ? '<span class="badge b-on">DEPOSIT</span>' : '<span class="badge b-admin">WITHDRAW</span>';
@@ -367,9 +385,16 @@ $('pay-pending').addEventListener('click', async e => {
   if (e.target.dataset.receipt) return showReceipt(e.target.dataset.receipt);
   const id = e.target.dataset.pay, act = e.target.dataset.act;
   if (!id) return;
-  const word = act === 'approve' ? 'Confirm this request as done?' : 'Reject this request?';
-  if (!confirm(word)) return;
-  try { await api('POST', '/api/admin/payments/resolve', { id, action: act }); setMsg('pay-msg', 'Done.', true); loadPayments(); loadOverview(); }
+  const cell = e.target.parentElement;
+  let why = cell.querySelector('.why');
+  if (act === 'approve') { if (!confirm('Confirm this request as done?')) return; }
+  else if (!why) {
+    why = document.createElement('input'); why.className = 'why'; why.maxLength = 200; why.placeholder = 'Reason, then press Reject again';
+    cell.appendChild(why); why.focus(); return;
+  } else if (!why.value.trim()) return setMsg('pay-msg', 'Write the reason first.', false);
+  const reason = act === 'reject' ? why.value : '';
+  document.querySelectorAll('.why').forEach(x => x.remove());
+  try { await api('POST', '/api/admin/payments/resolve', { id, action: act, reason }); setMsg('pay-msg', 'Done.', true); loadPayments(); loadOverview(); }
   catch (err) { setMsg('pay-msg', err.message, false); loadPayments(); }
 });
 
@@ -387,7 +412,7 @@ async function loadUsers() {
           <button class="btn ${u.banned ? '' : 'red'}" data-ban="${esc(u.username)}" data-to="${u.banned ? 0 : 1}">${u.banned ? 'Unban' : 'Ban'}</button>
           <button class="btn gold" data-pw="${esc(u.username)}">Reset password</button>
           <button class="btn grey" data-del="${esc(u.username)}">Delete</button></div>`;
-      return `<tr><td>${esc(u.username)} ${badges}</td><td>${Number(u.balance).toLocaleString()}</td><td>${new Date(u.created).toLocaleDateString()}</td><td>${esc(ago(u.lastLogin))}</td>
+      return `<tr><td>${esc(u.username)} ${badges}<div class="muted">${esc(u.phone || 'no phone')}</div></td><td>${Number(u.balance).toLocaleString()}</td><td>${new Date(u.created).toLocaleDateString()}</td><td>${esc(ago(u.lastLogin))}</td>
         <td>${u.room ? 'Room ' + esc(u.room) : u.online ? 'Lobby' : '—'}</td><td>${actions}</td></tr>`;
     }).join('') : '<tr><td colspan="6" class="muted">No accounts found.</td></tr>';
   } catch (_) {}
@@ -464,6 +489,27 @@ async function savePatterns() {
   const ids = [...document.querySelectorAll('.pat:checked')].map(x => x.value);
   try { await api('POST', '/api/admin/patterns', { ids }); setMsg('pat-msg', 'Saved.', true); }
   catch (e) { setMsg('pat-msg', e.message, false); }
+}
+const PAY_KEYS = ['holder', 'telebirr', 'cbe', 'boa'];
+async function loadPay() {
+  try { const p = await api('GET', '/api/admin/pay'); PAY_KEYS.forEach(k => { $('p-' + k).value = p[k]; }); }
+  catch (e) { setMsg('p-msg', e.message, false); }
+}
+async function savePay() {
+  if (!confirm('Change where players send money?')) return;
+  try { await api('POST', '/api/admin/pay', Object.fromEntries(PAY_KEYS.map(k => [k, $('p-' + k).value]))); setMsg('p-msg', 'Saved.', true); }
+  catch (e) { setMsg('p-msg', e.message, false); }
+}
+async function loadMsgs() {
+  try {
+    const list = await api('GET', '/api/admin/messages');
+    $('m-list').innerHTML = list.reverse().map(m => `<div style="padding:8px 0;border-bottom:1px solid #8883;cursor:pointer;" data-user="${esc(m.username)}"><b>${m.from === 'admin' ? 'You → ' : ''}${esc(m.username)}</b> <span class="muted">${esc(m.phone)} · ${new Date(m.time).toLocaleString()}</span><div style="white-space:pre-wrap;overflow-wrap:anywhere;">${esc(m.text)}</div></div>`).join('') || '<div class="muted">No messages.</div>';
+    $('m-list').querySelectorAll('[data-user]').forEach(d => { d.onclick = () => { $('m-user').value = d.dataset.user; $('m-text').focus(); }; });
+  } catch (e) { setMsg('m-msg', e.message, false); }
+}
+async function sendMsg() {
+  try { await api('POST', '/api/admin/messages', { username: $('m-user').value, text: $('m-text').value }); $('m-text').value = ''; setMsg('m-msg', 'Sent.', true); loadMsgs(); }
+  catch (e) { setMsg('m-msg', e.message, false); }
 }
 async function loadSettings() {
   try {
