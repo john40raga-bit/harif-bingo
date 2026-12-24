@@ -671,6 +671,8 @@ async function notifyTelegram(t, photo) {
     `Name: ${user ? user.username : t.user}`,
     `Amount: ${t.amount} ETB`,
     t.ref ? `Ref No: ${t.ref}` : null,
+    t.method ? `Bank: ${BANKS[t.method]}` : null,
+    t.holder ? `Account name: ${t.holder}` : null,
     t.account ? `Account: ${t.account}` : null,
     `Request ID: ${t.id}`
   ].filter(Boolean).join('\n');
@@ -696,6 +698,7 @@ async function notifyTelegram(t, photo) {
 
 // ---------- Wallet ----------
 // Money moves outside the game (mobile money). Players ask to deposit/withdraw; an admin confirms in /admin.
+const BANKS = { telebirr: 'telebirr', cbe: 'CBE', boa: 'Bank of Abyssinia' };
 const DEPOSIT_NUMBER = process.env.DEPOSIT_NUMBER || '0945842581';
 const MAX_AMOUNT = 100000;     // largest single deposit/withdrawal
 const MIN_DEPOSIT = 20;        // smallest deposit (ETB)
@@ -750,7 +753,9 @@ app.post('/api/wallet/deposit', requireUser, async (req, res) => {
   if (db.tx.filter(t => t.user === key && t.type === 'deposit' && t.status === 'pending').length >= MAX_PENDING) {
     return res.status(400).json({ error: 'You already have pending deposits. Wait for them to be confirmed.' });
   }
-  const t = addTx(key, 'deposit', amount, { ref });
+  const method = String(req.body.method || '');
+  if (!Object.hasOwn(BANKS, method)) return res.status(400).json({ error: 'Choose a bank.' });
+  const t = addTx(key, 'deposit', amount, { ref, method });
   saveDb();
   const fileId = await notifyTelegram(t, receipt);
   if (receipt) {
@@ -772,12 +777,16 @@ app.post('/api/wallet/withdraw', requireUser, (req, res) => {
   if (!amount) return res.status(400).json({ error: `Enter a whole amount from 1 to ${MAX_AMOUNT}.` });
   const account = String((req.body && req.body.account) || '').replace(/[\s-]/g, '');
   if (!/^[0-9]{6,20}$/.test(account)) return res.status(400).json({ error: 'Enter a valid account number (digits only).' });
+  const method = String(req.body.method || '');
+  if (!Object.hasOwn(BANKS, method)) return res.status(400).json({ error: 'Choose a bank.' });
+  const holder = String(req.body.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+  if (!holder) return res.status(400).json({ error: 'Enter the account name.' });
   if (amount > (user.balance || 0)) return res.status(400).json({ error: 'Not enough balance.' });
   if (db.tx.filter(t => t.user === key && t.type === 'withdraw' && t.status === 'pending').length >= MAX_PENDING) {
     return res.status(400).json({ error: 'You already have pending withdrawals. Wait for them to be processed.' });
   }
   user.balance = (user.balance || 0) - amount;        // held until an admin pays it out (refunded if rejected)
-  const t = addTx(key, 'withdraw', amount, { account });
+  const t = addTx(key, 'withdraw', amount, { account, method, holder });
   saveDb();
   notifyTelegram(t);   // no need to make the player wait
   res.json({ ok: true, balance: user.balance, history: historyOf(key) });
@@ -868,7 +877,7 @@ app.get('/api/admin/payments', requireAdmin, (_req, res) => {
   const row = t => ({
     id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created, updated: t.updated || null,
     username: db.users[t.user] ? db.users[t.user].username : t.user + ' (deleted)',
-    account: t.account || null, ref: t.ref || null, by: t.by || null, receipt: !!t.receipt
+    account: t.account || null, method: BANKS[t.method] || null, holder: t.holder || null, ref: t.ref || null, by: t.by || null, receipt: !!t.receipt
   });
   res.json({
     pending: db.tx.filter(t => t.status === 'pending').map(row),
