@@ -637,7 +637,7 @@ function highlightSelection() {
 // every chosen card shown small, each with an x to cancel it
 function renderChosen() {
   const all = [...myCardIds, ...chosen];
-  $('p-cards').textContent = all.length ? all.join(', ') : 'None';
+  $('p-cards').textContent = myCardIds.length ? `${myCardIds.length} locked` : 'None';
   const box = $('chosen-list'); box.innerHTML = '';
   [...myCardIds, ...chosen].forEach(id => {
     const isLocked = myCardIds.includes(id);
@@ -653,14 +653,19 @@ function renderChosen() {
       }
     } else { g.style.display = 'block'; g.style.textAlign = 'center'; g.style.color = '#888'; g.textContent = '...'; }
     mc.appendChild(g);
-    if (!isLocked) {
-      const x = document.createElement('button'); x.className = 'mc-x'; x.textContent = '✕'; x.title = 'Cancel this card';
-      x.onclick = () => { chosen = chosen.filter(n => n !== id); highlightSelection(); renderChosen(); };
-      mc.appendChild(x);
-    }
+    const x = document.createElement('button'); x.className = 'mc-x'; x.textContent = '✕'; x.title = 'Cancel this card';
+    x.onclick = () => {
+      if (isLocked) return socket.emit('cancelCard', id);
+      chosen = chosen.filter(n => n !== id); highlightSelection(); renderChosen();
+    };
+    mc.appendChild(x);
     box.appendChild(mc);
   });
 }
+socket.on('cardCancelled', ids => {
+  myCardIds = ids; locked = ids.length > 0;
+  renderChosen(); highlightSelection(); updateLobbyBtn();
+});
 socket.on('cardPreview', ({ id, card }) => { cards[id] = card; renderChosen(); });
 socket.on('taken', arr => {
   document.querySelectorAll('.num-pick').forEach(e => {
@@ -853,7 +858,7 @@ function updateCalledUI() {
 }
 
 // say BINGO on one specific card
-function claimBingo(cardId) { socket.emit('claimBingo', { cardId, marks: Array.from(marks) }); }
+function claimBingo(cardId) { socket.emit('claimBingo', { cardId, marks: Array.from(marks), seen: called.size }); }
 
 socket.on('winner', d => {
   const isMe = locked && myCardIds.includes(d.cardId);
@@ -1041,6 +1046,7 @@ You already have pending deposits. Wait for them to be confirmed.|ያልተረ�
 You already have pending withdrawals. Wait for them to be processed.|ያልተከፈለ ማውጫ አለዎት። ይጠብቁ።|ዘይተኸፍለ መውጽኢ ኣለካ። ተጸበ።
 Card {} is locked: wrong BINGO.|ካርድ {} ተቆልፏል፦ የተሳሳተ ቢንጎ።|ካርድ {} ተዓጽዩ፦ ጌጋ ቢንጎ።
 LOCKED|ተቆልፏል|ተዓጺዩ
+{} locked|{} ተቆልፏል|{} ተዓጽዩ
 {} ETB|{} ብር|{} ብር`.split('\n').map(l => l.split('|'));
 
 let lang = +localStorage.getItem('bingo_lang') || 0;   // 0 English, 1 Amharic, 2 Tigrinya
