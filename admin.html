@@ -343,7 +343,7 @@ async function loadPayments() {
     $('pay-pending').innerHTML = d.pending.length ? d.pending.map(t => `<tr>
       <td>${new Date(t.created).toLocaleString()}</td><td>${esc(t.username)}</td><td>${type(t.type)}</td>
       <td><b>${t.amount.toLocaleString()}</b></td>
-      <td>${t.type === 'withdraw' ? 'Send to: <b>' + esc(t.account) + '</b>' : ((t.ref ? 'Ref: ' + esc(t.ref) + ' ' : '') + (t.receipt ? '<button class="btn grey" data-receipt="' + esc(t.id) + '">View receipt</button>' : (t.ref ? '' : '<span class="muted">nothing attached</span>')))}</td>
+      <td>${t.method ? '<b>' + esc(t.method) + '</b><br>' : ''}${t.type === 'withdraw' ? 'Send to: <b>' + esc(t.account) + '</b> ' + esc(t.holder || '') : ((t.ref ? 'Ref: ' + esc(t.ref) + ' ' : '') + (t.receipt ? '<button class="btn grey" data-receipt="' + esc(t.id) + '">View receipt</button>' : (t.ref ? '' : '<span class="muted">nothing attached</span>')))}</td>
       <td><div class="row">
         <button class="btn" data-pay="${esc(t.id)}" data-act="approve">${t.type === 'deposit' ? 'Approve' : 'Paid'}</button>
         <button class="btn red" data-pay="${esc(t.id)}" data-act="reject">Reject</button></div></td></tr>`).join('')
