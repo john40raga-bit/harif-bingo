@@ -731,6 +731,7 @@ socket.on('rooms', list => {
   });
   const r = list.find(x => x.id === currentStakeRoom);
   if (!r) return;
+  if (botTestOn !== !!r.botTest) { botTestOn = !!r.botTest; updateBotNote(); }
   $('p-stake').textContent = r.stake + ' ETB';
   setWin(r.prize);
   $('p-timer').textContent = r.phase === 'PLAYING' ? 'LIVE' : r.timer + 's';
@@ -804,12 +805,17 @@ function renderGrid(taken) {
   }
   highlightSelection(); markBots();
 }
-let botCards = [];
+let botCards = [], botTestOn = false;
+function updateBotNote() {
+  const n = $('bot-note'); if (!n) return;
+  n.textContent = botTestOn ? '🤖 = bot. TEST MODE: bots count as players, pay a stake and can win.' : "🤖 = bot helper. Bots don't pay, can't claim and can never win.";
+  n.style.display = botCards.length ? 'block' : 'none';
+}
 function markBots() {
   document.querySelectorAll('.num-pick').forEach(e => e.classList.toggle('bot', botCards.includes(Number(e.id.slice(7)))));
-  const n = $('bot-note'); if (n) n.style.display = botCards.length ? 'block' : 'none';
+  updateBotNote();
 }
-const playersText = d => d.players + (d.bots ? ` (+${d.bots} 🤖)` : '');
+const playersText = d => d.players + (d.bots ? (d.botTest ? ` (${d.bots} 🤖 bots)` : ` (+${d.bots} 🤖)`) : '');
 socket.on('botCards', arr => { botCards = arr; markBots(); });
 function highlightSelection() {
   document.querySelectorAll('.num-pick').forEach(e => {
@@ -1051,7 +1057,7 @@ function claimBingo(cardId) { socket.emit('claimBingo', { cardId, marks: Array.f
 
 socket.on('winner', d => {
   const isMe = locked && myCardIds.includes(d.cardId);
-  $('win-title').textContent = isMe ? 'YOU' : d.name;
+  $('win-title').textContent = isMe ? 'YOU' : (d.bot ? '🤖 ' : '') + d.name;
   $('win-card-id').textContent = d.cardId;
   $('win-prize').textContent = 'Prize: ' + money(d.prize) + ' ETB';
   const grid = $('win-grid'); grid.innerHTML = '';
