@@ -69,6 +69,9 @@
   .dot { background:#e74c3c; color:#fff; border-radius:99px; padding:1px 7px; font-size:11px; font-weight:800; margin-left:6px; }
   .bot-options { display:none; background:rgba(0,0,0,.35); border:1px solid var(--gold); border-radius:8px; padding:12px; margin-top:10px; }
   .bot-options.open { display:block; }
+  .stake-checks { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
+  .stake-chip { display:inline-flex; align-items:center; gap:6px; background:rgba(0,0,0,.45); border:1px solid var(--accent); border-radius:8px; padding:7px 11px; color:#fff; font-size:13px; font-weight:bold; cursor:pointer; margin:0; }
+  .stake-chip input { width:auto; margin:0; accent-color:var(--accent); }
   .icon-btn { background:none; border:1px solid var(--accent); color:var(--accent); border-radius:6px; padding:4px 8px; cursor:pointer; font-size:13px; }
 </style>
 </head>
@@ -175,6 +178,16 @@
               <input id="botGamesCount" type="number" min="1" max="1000" value="5">
             </div>
           </div>
+          <div style="margin-top:8px;">
+            <label>Which stake(s) must bots play (ETB)</label>
+            <div class="stake-checks" id="botStakeChecks">
+              <label class="stake-chip"><input type="checkbox" class="bot-stake" value="10" checked> 10 ETB</label>
+              <label class="stake-chip"><input type="checkbox" class="bot-stake" value="20" checked> 20 ETB</label>
+              <label class="stake-chip"><input type="checkbox" class="bot-stake" value="50" checked> 50 ETB</label>
+              <label class="stake-chip"><input type="checkbox" class="bot-stake" value="100" checked> 100 ETB</label>
+            </div>
+            <div class="hint">Bots are distributed across the checked stakes (one room per bot). Each bot picks 1–4 cards at a random moment during the countdown and counts into the room's cards, pot, and prize.</div>
+          </div>
           <div class="row" style="margin-top:10px;">
             <button class="btn gold" onclick="saveBotConfig()">Apply</button>
           </div>
@@ -184,7 +197,7 @@
 
         <div class="tablewrap" style="margin-top:10px;">
           <table>
-            <thead><tr><th>#</th><th>Name</th><th>Current games</th><th>Played</th><th>Status</th><th>Edit</th></tr></thead>
+            <thead><tr><th>#</th><th>Name</th><th>Stakes</th><th>Current games</th><th>Played</th><th>Status</th><th>Edit</th></tr></thead>
             <tbody id="bots-list"></tbody>
           </table>
         </div>
@@ -258,6 +271,13 @@
     <h3 style="margin-top:0; color:var(--gold);">Edit Bot #<span id="eb-id"></span></h3>
     <label for="eb-name">Name</label>
     <input id="eb-name" type="text" maxlength="16">
+    <label>Stakes (ETB)</label>
+    <div class="stake-checks" style="justify-content:center;" id="eb-stakes">
+      <label class="stake-chip"><input type="checkbox" class="eb-stake" value="10"> 10</label>
+      <label class="stake-chip"><input type="checkbox" class="eb-stake" value="20"> 20</label>
+      <label class="stake-chip"><input type="checkbox" class="eb-stake" value="50"> 50</label>
+      <label class="stake-chip"><input type="checkbox" class="eb-stake" value="100"> 100</label>
+    </div>
     <label for="eb-add-games">Add games to current games (<span id="eb-cur">0</span>)</label>
     <input id="eb-add-games" type="number" min="0" max="1000" value="0">
     <div class="row" style="justify-content:center; margin-top:14px;">
@@ -296,7 +316,7 @@ const $ = id => document.getElementById(id);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 let token = localStorage.getItem('bingo_token') || '';
 let currentTab = 'rooms', timers = [], settingsMeta = null;
-let botsCache = [], editingBotId = null;
+let botsCache = [], editingBotId = null, botConfigLoaded = false;
 
 async function api(method, path, body) {
   const headers = {};
@@ -362,7 +382,7 @@ function openTab(name) {
   loadOverview(); timers.push(setInterval(loadOverview, 10000));
   if (name === 'rooms') { loadRooms(); timers.push(setInterval(loadRooms, 3000)); }
   if (name === 'accounts') loadUsers();
-  if (name === 'bots') { loadBots(); timers.push(setInterval(loadBots, 4000)); }
+  if (name === 'bots') { botConfigLoaded = false; loadBots(true); timers.push(setInterval(() => loadBots(false), 4000)); }
   if (name === 'payments') { document.querySelectorAll('.why').forEach(x => x.remove()); loadPayments(); timers.push(setInterval(loadPayments, 5000)); }
   if (name === 'announce') buildAnnounce();
   if (name === 'settings') { loadSettings(); loadPatterns(); loadPay(); }
@@ -385,20 +405,38 @@ async function loadOverview() {
 function toggleAddBotPanel() {
   $('bot-options').classList.toggle('open');
 }
-function renderBotsUI(data) {
+function selectedBotStakes(selector) {
+  return [...document.querySelectorAll(selector + ':checked')].map(el => el.value);
+}
+function renderBotsUI(data, syncInputs = false) {
   botsCache = data.bots || [];
   const st = data.state || {};
-  $('botAddCount').value = st.addCount || 10;
-  $('botGamesCount').value = st.gamesPerBot || 5;
+  const activeStakes = Array.isArray(st.stakes) && st.stakes.length ? st.stakes : ['10', '20', '50', '100'];
+
+  if (syncInputs || !botConfigLoaded) {
+    $('botAddCount').value = st.addCount || 10;
+    $('botGamesCount').value = st.gamesPerBot || 5;
+    document.querySelectorAll('.bot-stake').forEach(cb => {
+      cb.checked = activeStakes.includes(cb.value);
+    });
+    botConfigLoaded = true;
+  }
+
   $('botPauseBtn').style.display = st.triggered ? '' : 'none';
   $('botResumeBtn').style.display = st.triggered ? '' : 'none';
-  $('bot-status-line').textContent = 'Status: ' + (st.triggered ? (st.paused ? 'paused' : 'triggered / active') : 'idle');
+  const enabledCount = botsCache.filter(b => b.enabled && b.gamesLeft > 0).length;
+  $('bot-status-line').textContent =
+    'Status: ' + (st.triggered ? (st.paused ? 'paused' : 'triggered / active') : 'idle') +
+    ' · Enabled: ' + enabledCount +
+    ' · Stakes: ' + activeStakes.join(', ') + ' ETB';
 
   $('bots-list').innerHTML = botsCache.map(b => {
     const badgeCls = b.status === 'active' ? 'b-on' : b.status === 'paused' ? 'b-admin' : b.status === 'stopped' ? 'b-ban' : 'b-off';
+    const stakesLabel = Array.isArray(b.stakes) && b.stakes.length ? b.stakes.join(', ') : '—';
     return `<tr>
       <td>${b.id}</td>
       <td>${esc(b.name)}</td>
+      <td>${esc(stakesLabel)}</td>
       <td>${b.gamesLeft}</td>
       <td>${b.gamesPlayed}</td>
       <td><span class="badge ${badgeCls}">${esc(b.status)}</span></td>
@@ -406,37 +444,39 @@ function renderBotsUI(data) {
     </tr>`;
   }).join('');
 }
-async function loadBots() {
-  try { renderBotsUI(await api('GET', '/api/admin/bots')); }
+async function loadBots(syncInputs = false) {
+  try { renderBotsUI(await api('GET', '/api/admin/bots'), syncInputs); }
   catch (e) { setMsg('bot-msg', e.message, false); }
 }
 async function saveBotConfig() {
   const addCount = Number($('botAddCount').value);
   const gamesPerBot = Number($('botGamesCount').value);
+  const stakes = selectedBotStakes('.bot-stake');
+  if (!stakes.length) return setMsg('bot-msg', 'Select at least one stake (10, 20, 50, or 100 ETB).', false);
   try {
-    const d = await api('POST', '/api/admin/bots/configure', { addCount, gamesPerBot });
-    renderBotsUI(d);
-    setMsg('bot-msg', `Added ${addCount} bots with ${gamesPerBot} games each.`, true);
+    const d = await api('POST', '/api/admin/bots/configure', { addCount, gamesPerBot, stakes });
+    renderBotsUI(d, true);
+    setMsg('bot-msg', `Configured ${addCount} bots for ${stakes.join(', ')} ETB (${gamesPerBot} games each).`, true);
   } catch (e) { setMsg('bot-msg', e.message, false); }
 }
 async function triggerBots() {
   try {
     const d = await api('POST', '/api/admin/bots/trigger', {});
-    renderBotsUI(d);
-    setMsg('bot-msg', 'Bots triggered.', true);
+    renderBotsUI(d, false);
+    setMsg('bot-msg', 'Bots triggered. They will pick cards at random times during the countdown.', true);
   } catch (e) { setMsg('bot-msg', e.message, false); }
 }
 async function pauseBots() {
   try {
     const d = await api('POST', '/api/admin/bots/pause', {});
-    renderBotsUI(d);
+    renderBotsUI(d, false);
     setMsg('bot-msg', 'Bots paused.', true);
   } catch (e) { setMsg('bot-msg', e.message, false); }
 }
 async function resumeBots() {
   try {
     const d = await api('POST', '/api/admin/bots/resume', {});
-    renderBotsUI(d);
+    renderBotsUI(d, false);
     setMsg('bot-msg', 'Bots resumed.', true);
   } catch (e) { setMsg('bot-msg', e.message, false); }
 }
@@ -448,18 +488,25 @@ function openBotEdit(id) {
   $('eb-name').value = b.name;
   $('eb-cur').textContent = b.gamesLeft;
   $('eb-add-games').value = 0;
+  const bStakes = Array.isArray(b.stakes) && b.stakes.length ? b.stakes : ['10', '20', '50', '100'];
+  document.querySelectorAll('.eb-stake').forEach(cb => {
+    cb.checked = bStakes.includes(cb.value);
+  });
   $('bot-edit-overlay').style.display = 'flex';
 }
 async function saveBotEdit() {
   if (!editingBotId) return;
+  const stakes = selectedBotStakes('.eb-stake');
+  if (!stakes.length) return alert('Select at least one stake.');
   try {
     const d = await api('POST', '/api/admin/bots/edit', {
       id: editingBotId,
       name: $('eb-name').value.trim(),
-      addGames: Number($('eb-add-games').value) || 0
+      addGames: Number($('eb-add-games').value) || 0,
+      stakes
     });
     $('bot-edit-overlay').style.display = 'none';
-    renderBotsUI(d);
+    renderBotsUI(d, false);
     setMsg('bot-msg', `Updated bot #${editingBotId}.`, true);
   } catch (e) { setMsg('bot-msg', e.message, false); }
 }
@@ -468,7 +515,7 @@ async function stopBotEdit() {
   try {
     const d = await api('POST', '/api/admin/bots/edit', { id: editingBotId, stop: true });
     $('bot-edit-overlay').style.display = 'none';
-    renderBotsUI(d);
+    renderBotsUI(d, false);
     setMsg('bot-msg', `Stopped bot #${editingBotId}.`, true);
   } catch (e) { setMsg('bot-msg', e.message, false); }
 }
@@ -482,13 +529,13 @@ async function loadRooms() {
       const live = r.phase === 'PLAYING';
       const phase = live ? `<span class="badge b-on">LIVE ${r.called.length}/75</span>` : r.phase === 'ENDED' ? '<span class="badge b-off">ENDED</span>' : `<span class="badge b-admin">LOBBY ${r.timer}s</span>`;
       const rows = r.players.length ? r.players.map(p => `<tr>
-          <td>${esc(p.username)} ${p.connected ? '' : '<span class="badge b-off">offline</span>'}</td>
-          <td>${p.cards} card${p.cards === 1 ? '' : 's'}</td>
-          <td><button class="btn red" data-kick="${esc(r.id)}|${esc(p.username)}">Kick</button></td></tr>`).join('')
+          <td>${esc(p.username)} ${p.isBot ? '<span class="badge b-admin">BOT</span>' : ''} ${p.connected ? '' : '<span class="badge b-off">offline</span>'}</td>
+          <td>${p.cards} card${p.cards === 1 ? '' : 's'}${p.cardIds && p.cardIds.length ? ' <span class="muted">(' + p.cardIds.map(n => '#' + n).join(', ') + ')</span>' : ''}</td>
+          <td><button class="btn red" data-kick="${esc(r.id)}|${esc(p.username)}|${p.isBot ? esc(p.playerId) : ''}">Kick</button></td></tr>`).join('')
         : '<tr><td colspan="3" class="muted">No players</td></tr>';
       const balls = r.called.slice(-15).reverse().map(n => `<span class="chip">${n}</span>`).join('');
       return `<div class="card">
-        <h3><span>${esc(r.name)} ${phase} <span class="muted">game #${r.game} · ${r.taken} cards taken</span></span>
+        <h3><span>${esc(r.name)} ${phase} <span class="muted">game #${r.game} · ${r.taken} cards · pot ${Number(r.pot || 0).toLocaleString()} · prize ${Number(r.prize || 0).toLocaleString()} ETB</span></span>
           <button class="btn gold" data-reset="${esc(r.id)}">Reset room</button></h3>
         ${balls ? `<div class="muted">Last called:</div><div class="chips">${balls}</div>` : ''}
         <div class="tablewrap"><table><thead><tr><th>Player</th><th>Cards</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -503,9 +550,9 @@ $('rooms').addEventListener('click', async e => {
       if (!confirm('Reset room ' + reset + '? The current game stops and everyone goes back to the lobby.')) return;
       await api('POST', '/api/admin/rooms/reset', { roomId: reset });
     } else if (kick) {
-      const [roomId, username] = kick.split('|');
+      const [roomId, username, playerId] = kick.split('|');
       if (!confirm('Kick ' + username + ' from room ' + roomId + '?')) return;
-      await api('POST', '/api/admin/rooms/kick', { roomId, username });
+      await api('POST', '/api/admin/rooms/kick', { roomId, username, playerId: playerId || undefined });
     } else return;
     loadRooms(); loadOverview();
   } catch (err) { alert(err.message); }
