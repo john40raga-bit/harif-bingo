@@ -10,15 +10,14 @@ const { MongoClient } = require('mongodb');
 const scrypt = promisify(crypto.scrypt);
 
 const app = express();
-app.set('trust proxy', 1);            // correct client IP behind a host's proxy (rate limiting)
-const smallJson = express.json({ limit: '2kb' });
-const receiptJson = express.json({ limit: '700kb' });   // deposit requests may carry a receipt photo
+app.set('trust proxy', 1);
+const smallJson = express.json({ limit: '16kb' });
+const receiptJson = express.json({ limit: '700kb' });
 app.use((req, res, next) => (req.path === '/api/wallet/deposit' ? receiptJson : smallJson)(req, res, next));
 const server = http.createServer(app);
 const io = new Server(server);
 
 // ---------- Database (MongoDB) ----------
-// Set these in Render > your service > Environment. Never write them in the code.
 const { MONGODB_USERNAME, MONGODB_PASSWORD, MONGODB_HOST } = process.env;
 const MONGODB_DB = process.env.MONGODB_DB || 'bingo';
 if (!MONGODB_USERNAME || !MONGODB_PASSWORD || !MONGODB_HOST) {
@@ -28,13 +27,75 @@ if (!MONGODB_USERNAME || !MONGODB_PASSWORD || !MONGODB_HOST) {
 const mongo = new MongoClient(
   `mongodb+srv://${encodeURIComponent(MONGODB_USERNAME)}:${encodeURIComponent(MONGODB_PASSWORD)}@${MONGODB_HOST}/?retryWrites=true&w=majority`
 );
-let store;                      // the connected database
+let store;
 const SESSION_DAYS = 30;
-// The game works on this copy in memory; every change is then written to MongoDB.
 const db = { users: Object.create(null), sessions: {}, tx: [], msgs: [] };
 const adminData = { settings: {}, history: [] };
 
-// what each collection should contain right now: id -> JSON
+// ---------- 100 Ethiopian Bots ----------
+const ETHIOPIAN_BOT_NAMES = [
+  'Abebe', 'Kebede', 'Tigist', 'Selamawit', 'Dawit', 'Hanna', 'Yohannes', 'Rahel', 'Biniyam', 'Mekdes',
+  'Bereket', 'Tsion', 'Elias', 'Bethlehem', 'Samuel', 'Hiwot', 'Yonas', 'Meron', 'Natnael', 'Frehiwot',
+  'Abel', 'Eden', 'Nahom', 'Kidist', 'Robel', 'Mahlet', 'Henok', 'Lidya', 'Surafel', 'Kalkidan',
+  'Eyob', 'Senait', 'Kirubel', 'Bethel', 'Fitsum', 'Sosina', 'Amanuel', 'Feven', 'Mikias', 'Helen',
+  'Dagmawi', 'Sara', 'Yonatan', 'Ruth', 'Biruk', 'Martha', 'Girma', 'Meseret', 'Tadesse', 'Aster',
+  'Getachew', 'Almaz', 'Tesfaye', ' Genet', 'Mulugeta', 'Worknesh', 'Alemu', 'Tirunesh', 'Bekele', 'Derartu',
+  'Haile', 'Emebet', 'Solomon', 'Zemenu', 'Tekle', 'Yeshi', 'Tamirat', 'Wubit', 'Kassa', 'Azeb',
+  'Sisay', 'Birtukan', 'Moges', 'Tsehay', 'Ashenafi', 'Konjit', 'Zewdu', 'Enat', 'Fikadu', 'Abebech',
+  'Melaku', 'Hirut', 'Yared', 'Nardos', 'Eyuel', 'Mahder', 'Bamlak', 'Saba', 'Samson', 'Tigestu',
+  'Ephrem', 'Selam', 'Kaleb', 'Yordanos', 'Habtamu', 'Tiru', 'Gashaw', 'Freweini', 'Dereje', 'Mimi'
+].map(n => n.trim());
+
+const botState = {
+  triggered: false,
+  paused: false,
+  addCount: 10,
+  gamesPerBot: 5
+};
+let bots = [];
+
+function createDefaultBots() {
+  return Array.from({ length: 100 }, (_, idx) => ({
+    id: idx + 1,
+    name: ETHIOPIAN_BOT_NAMES[idx] || `Bot_${idx + 1}`,
+    gamesLeft: 0,
+    gamesPlayed: 0,
+    enabled: false,
+    status: 'idle' // idle | active | paused | stopped
+  }));
+}
+
+function initBotsFromDb() {
+  bots = createDefaultBots();
+  const savedBots = Array.isArray(adminData.settings.BOTS) ? adminData.settings.BOTS : [];
+  for (const sb of savedBots) {
+    const id = Number(sb && sb.id);
+    if (id >= 1 && id <= 100) {
+      const target = bots[id - 1];
+      target.name = cleanName(sb.name) || target.name;
+      target.gamesLeft = Math.max(0, Number(sb.gamesLeft) || 0);
+      target.gamesPlayed = Math.max(0, Number(sb.gamesPlayed) || 0);
+      target.enabled = !!sb.enabled;
+      target.status = ['idle', 'active', 'paused', 'stopped'].includes(sb.status) ? sb.status : 'idle';
+    }
+  }
+  if (adminData.settings.BOT_STATE && typeof adminData.settings.BOT_STATE === 'object') {
+    botState.triggered = !!adminData.settings.BOT_STATE.triggered;
+    botState.paused = !!adminData.settings.BOT_STATE.paused;
+    botState.addCount = Math.min(100, Math.max(1, Number(adminData.settings.BOT_STATE.addCount) || 10));
+    botState.gamesPerBot = Math.max(0, Number(adminData.settings.BOT_STATE.gamesPerBot) || 5);
+  }
+}
+
+function persistBots() {
+  adminData.settings = {
+    ...adminData.settings,
+    BOTS: bots,
+    BOT_STATE: { ...botState }
+  };
+  saveDb();
+}
+
 function snapshot() {
   const docs = list => new Map(list.map(([id, v]) => [id, JSON.stringify({ ...v, _id: id })]));
   return {
@@ -46,7 +107,7 @@ function snapshot() {
     settings: docs([['game', adminData.settings]])
   };
 }
-const written = {};             // what MongoDB already has
+const written = {};
 async function flush() {
   for (const [name, now] of Object.entries(snapshot())) {
     const old = written[name] || new Map();
@@ -60,7 +121,7 @@ async function flush() {
   }
 }
 let chain = Promise.resolve(), retry = null;
-function saveDb() {             // writes run one after another, never at the same time
+function saveDb() {
   chain = chain.then(flush).catch(e => {
     console.error('Could not save to MongoDB:', e.message);
     if (!retry) retry = setTimeout(() => { retry = null; saveDb(); }, 5000);
@@ -79,11 +140,11 @@ async function loadDb() {
   adminData.history = rounds.map(({ _id, ...h }) => h).sort((a, b) => a.time - b.time);
   if (settings[0]) { const { _id, ...v } = settings[0]; adminData.settings = v; }
   db.msgs = (await all('messages')).map(({ _id, ...m }) => m).sort((a, b) => a.time - b.time);
+  initBotsFromDb();
   Object.assign(written, snapshot());
   await importOldFiles();
 }
 
-// One time only: copy the old users.json / admin-data.json / receipts into MongoDB, if they are there.
 async function importOldFiles() {
   if (await store.collection('meta').findOne({ _id: 'imported' })) return;
   const read = file => {
@@ -107,9 +168,8 @@ async function importOldFiles() {
   await flush();
   await store.collection('meta').insertOne({ _id: 'imported', time: Date.now() });
 }
-const DATA_DIR = process.env.DATA_DIR || __dirname;   // only used for that one-time import
+const DATA_DIR = process.env.DATA_DIR || __dirname;
 
-// Admins are set with an environment variable, e.g. ADMIN_USERNAMES=yohannes,sara
 const ADMINS = new Set((process.env.ADMIN_USERNAMES || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean));
 const isAdminKey = key => ADMINS.has(key);
 
@@ -143,7 +203,6 @@ function userFromToken(token) {
 }
 const bearer = req => (req.headers.authorization || '').replace(/^Bearer /, '');
 
-// very small in-memory rate limiter (per IP)
 const hits = new Map();
 function limited(key, max, windowMs, add) {
   const now = Date.now();
@@ -200,20 +259,18 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-// index.html sits in the same folder as server.js (repo root)
 app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.get('/health', (_req, res) => res.send('ok'));
 
 // ---------- Settings ----------
-const CARD_COUNT = 100;      // pickable cards per game
-// Settings an admin can change from /admin (saved in admin-data.json)
+const CARD_COUNT = 100;
 const DEFAULTS = {
-  JOIN_SECONDS: 40,          // lobby countdown before a game starts
-  CALL_MS: 3000,             // time between called balls
-  RESET_MS: 2500,            // pause after a win before the next round
-  MIN_PLAYERS: 2,            // players needed to start
-  MAX_CARDS: 4,              // cards one player may hold in a game
-  HOUSE_PERCENT: 20          // share of the prize pool the house keeps
+  JOIN_SECONDS: 40,
+  CALL_MS: 3000,
+  RESET_MS: 2500,
+  MIN_PLAYERS: 2,
+  MAX_CARDS: 4,
+  HOUSE_PERCENT: 20
 };
 const LIMITS = {
   JOIN_SECONDS: [10, 300], CALL_MS: [1000, 10000], RESET_MS: [1000, 15000],
@@ -226,7 +283,6 @@ function applySettings() {
     if (Number.isInteger(v) && v >= LIMITS[k][0] && v <= LIMITS[k][1]) S[k] = v;
   }
 }
-// one line per finished round, newest last (capped)
 function recordRound(room, winner, cardId, money) {
   adminData.history.push({
     time: Date.now(), room: room.id, game: room.game,
@@ -237,9 +293,8 @@ function recordRound(room, winner, cardId, money) {
   if (adminData.history.length > 500) adminData.history.splice(0, adminData.history.length - 500);
   saveDb();
 }
-const RANGES = [[1, 15], [16, 30], [31, 45], [46, 60], [61, 75]]; // B I N G O
+const RANGES = [[1, 15], [16, 30], [31, 45], [46, 60], [61, 75]];
 
-// ---------- Helpers ----------
 function shuffle(arr) {
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -248,7 +303,6 @@ function shuffle(arr) {
   return arr;
 }
 
-// card[col][row]; centre square is FREE
 function makeCard() {
   const card = RANGES.map(([lo, hi]) => {
     const nums = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
@@ -261,13 +315,11 @@ function makeCard() {
 const cards = {};
 for (let i = 1; i <= CARD_COUNT; i++) cards[i] = makeCard();
 
-// ---------- Winning patterns ----------
-// cells are [col, row]; a pattern is won by completing ANY one of its shapes
 const I = [0, 1, 2, 3, 4];
 const shape = f => I.flatMap(c => I.filter(r => f(c, r)).map(r => [c, r]));
 const ROWS_ = I.map(n => shape((c, r) => r === n)), COLS_ = I.map(n => shape((c, r) => c === n));
 const DIAGS = [shape((c, r) => c === r), shape((c, r) => c + r === 4)];
-const CORNERS = [[0, 0], [4, 0], [0, 4], [4, 4]];          // counts as one line
+const CORNERS = [[0, 0], [4, 0], [0, 4], [4, 4]];
 const LINES_ = [...ROWS_, ...COLS_, ...DIAGS, CORNERS];
 const edge = n => n === 0 || n === 4;
 const one = f => [shape(f)];
@@ -290,7 +342,6 @@ const PATTERNS = [
   ['blackout', 'Blackout (full card)', one(() => true)]
 ].map(([id, name, shapes]) => ({ id, name, shapes }));
 
-// difficulty = average number of balls one card needs, measured by trial games
 for (let g = 0; g < 400; g++) {
   const at = I.map(() => shuffle(Array.from({ length: 15 }, (_, i) => i)));
   const order = shuffle(Array.from({ length: 75 }, (_, i) => i));
@@ -303,9 +354,8 @@ PATTERNS.sort((a, b) => a.balls - b.balls);
 const activePatterns = () => {
   const ids = adminData.settings.PATTERNS || ['line'];
   const on = PATTERNS.filter(p => ids.includes(p.id));
-  return on.length ? on : PATTERNS.filter(p => p.id === 'line');   // e.g. only the old 'corners' was saved
+  return on.length ? on : PATTERNS.filter(p => p.id === 'line');
 };
-// which shapes to draw in the rules window when a pattern has many (indexes into its shapes)
 const EXAMPLES = { line: [2, 7, 10, 12], twolines: [4, 75, 32], stamp: [0, 1, 2, 3] };
 const rulesNow = () => {
   const a = activePatterns();
@@ -315,8 +365,6 @@ const rulesNow = () => {
   };
 };
 
-// Returns the winning cells ([{r,c}]) or null. Every number must be both
-// called by the server AND marked by the player.
 function findWinningPattern(card, called, marks, lines) {
   const calledSet = new Set(called), markSet = new Set(marks);
   const hit = ([c, r]) => card[c][r] === 'FREE' || (calledSet.has(card[c][r]) && markSet.has(card[c][r]));
@@ -335,13 +383,13 @@ const rooms = {};
   rooms[id] = {
     id,
     name: `Room ${id}`,
-    phase: 'JOINING', // JOINING -> PLAYING -> ENDED -> JOINING
+    phase: 'JOINING',
     timer: S.JOIN_SECONDS,
     game: (i + 1) * 1000 + 1,
     called: [],
     pool: [],
-    players: new Map(), // playerId -> { playerId, name, socketId, cardIds, paid }
-    pot: 0,             // ETB collected from stakes this round
+    players: new Map(),
+    pot: 0,
     taken: new Set(),
     callTimer: null
   };
@@ -360,18 +408,16 @@ function publicRoomState(room) {
     calledCount: room.called.length,
     players: room.players.size,
     ready: readyPlayers(room).length,
-    stake: Number(room.id),               // ETB per card
+    stake: Number(room.id),
     pot: room.pot,
-    prize: prizeOf(room.pot)              // what the winner would get right now
+    prize: prizeOf(room.pot)
   };
 }
 
-// ---------- Stakes ----------
-// Each card costs the room's stake. The house keeps HOUSE_PERCENT of the pot; the winner gets the rest.
 const prizeOf = pot => Math.floor(pot * (100 - S.HOUSE_PERCENT) / 100);
 
 function refundPlayer(room, p) {
-  if (!p || !p.paid) return;
+  if (!p || !p.paid || p.isBot) return;
   const u = db.users[p.playerId];
   room.pot -= p.paid;
   if (u) {
@@ -384,25 +430,121 @@ function refundPlayer(room, p) {
 }
 function refundAll(room) { for (const p of room.players.values()) refundPlayer(room, p); }
 
+function removeBotsFromRooms(botId) {
+  for (const room of Object.values(rooms)) {
+    let changed = false;
+    for (const [pid, p] of room.players) {
+      if (!p.isBot) continue;
+      if (botId && p.botId !== botId) continue;
+      p.cardIds.forEach(id => room.taken.delete(id));
+      room.players.delete(pid);
+      changed = true;
+    }
+    if (changed) io.to(channel(room.id)).emit('taken', [...room.taken]);
+  }
+}
+
+function syncBotsInJoiningRooms() {
+  if (!botState.triggered || botState.paused) return;
+  const eligible = bots.filter(b => b.enabled && b.status === 'active' && b.gamesLeft > 0);
+  if (!eligible.length) return;
+  const roomList = Object.values(rooms).filter(r => r.phase === 'JOINING');
+  if (!roomList.length) return;
+
+  let bIdx = 0;
+  for (const room of roomList) {
+    // keep up to 6 active bots per room during joining so real players always have room
+    const currentBots = [...room.players.values()].filter(p => p.isBot).length;
+    const targetBots = Math.min(6, eligible.length);
+    for (let k = currentBots; k < targetBots; k++) {
+      const bot = eligible[bIdx % eligible.length];
+      bIdx++;
+      const pid = `bot_${bot.id}`;
+      if (room.players.has(pid)) continue;
+      const available = [];
+      for (let c = 1; c <= CARD_COUNT; c++) if (!room.taken.has(c)) available.push(c);
+      if (!available.length) break;
+      const pickCount = Math.min(Math.max(1, Math.min(2, S.MAX_CARDS)), available.length);
+      const picked = shuffle(available).slice(0, pickCount);
+      picked.forEach(id => room.taken.add(id));
+      room.players.set(pid, {
+        playerId: pid,
+        botId: bot.id,
+        isBot: true,
+        name: bot.name,
+        socketId: null,
+        cardIds: picked,
+        paid: 0
+      });
+      io.to(channel(room.id)).emit('taken', [...room.taken]);
+    }
+  }
+}
+
+function finishRoundWithWinner(room, winnerPlayer, winId, card, pattern) {
+  clearInterval(room.callTimer);
+  room.phase = 'ENDED';
+  const pot = room.pot, prize = prizeOf(pot), house = pot - prize;
+  if (!winnerPlayer.isBot) {
+    const winner = db.users[winnerPlayer.playerId];
+    if (winner && prize > 0) {
+      winner.balance = (winner.balance || 0) + prize;
+      addTx(winnerPlayer.playerId, 'win', prize, { room: room.id, status: 'done' });
+    }
+    notifyWallet(winnerPlayer.playerId, `You won ${prize} ETB!`);
+  }
+  for (const q of room.players.values()) q.paid = 0;
+  room.pot = 0;
+  saveDb();
+  recordRound(room, winnerPlayer.name, winId, { pot, prize, house });
+  io.to(channel(room.id)).emit('winner', {
+    name: winnerPlayer.name,
+    cardId: winId,
+    card,
+    pattern,
+    called: room.called,
+    prize
+  });
+  setTimeout(() => resetRoom(room), S.RESET_MS);
+}
+
 function resetRoom(room) {
   clearInterval(room.callTimer);
+  // decrement gamesLeft for bots that played this round
+  let botChanged = false;
+  for (const p of room.players.values()) {
+    if (p.isBot && p.cardIds.length > 0 && p.botId) {
+      const bot = bots[p.botId - 1];
+      if (bot && bot.gamesLeft > 0) {
+        bot.gamesLeft = Math.max(0, bot.gamesLeft - 1);
+        bot.gamesPlayed = (bot.gamesPlayed || 0) + 1;
+        if (bot.gamesLeft === 0) {
+          bot.enabled = false;
+          bot.status = 'idle';
+        }
+        botChanged = true;
+      }
+    }
+  }
+  if (botChanged) persistBots();
+
   room.phase = 'JOINING';
   room.timer = S.JOIN_SECONDS;
   room.called = [];
   room.pool = [];
   room.taken.clear();
   room.pot = 0;
-  // keep connected players, drop disconnected ones, clear everyone's card
   for (const [pid, p] of room.players) {
-    if (!p.socketId) room.players.delete(pid);
+    if (p.isBot || !p.socketId) room.players.delete(pid);
     else { p.cardIds = []; p.paid = 0; p.blocked = new Set(); }
   }
   io.to(channel(room.id)).emit('newRound', { game: room.game, timer: room.timer, ...rulesNow() });
+  syncBotsInJoiningRooms();
 }
 
 function startGame(room) {
   room.phase = 'PLAYING';
-  room.rules = rulesNow();           // fixed for the whole round
+  room.rules = rulesNow();
   room.game++;
   room.called = [];
   room.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
@@ -413,12 +555,12 @@ function startGame(room) {
       clearInterval(room.callTimer);
       io.to(channel(room.id)).emit('noWinner');
       recordRound(room, null, null);
-      refundAll(room);                                  // nobody won: everyone gets their stake back
+      refundAll(room);
       room.phase = 'ENDED';
       setTimeout(() => resetRoom(room), S.RESET_MS);
       return;
     }
-    const ball = room.pool.pop(); // random draw (pool is shuffled)
+    const ball = room.pool.pop();
     room.called.push(ball); room.lastBallAt = Date.now();
     io.to(channel(room.id)).emit('ball', {
       ball,
@@ -427,13 +569,27 @@ function startGame(room) {
       count: room.called.length,
       history: room.called.slice(-5)
     });
+
+    // Bot auto-claim check when triggered and not paused
+    if (botState.triggered && !botState.paused && room.phase === 'PLAYING' && room.called.length >= 4) {
+      const botPlayers = [...room.players.values()].filter(p => p.isBot && p.cardIds.length > 0);
+      for (const bp of botPlayers) {
+        for (const cid of bp.cardIds) {
+          const pattern = findWinningPattern(cards[cid], room.called, room.called, room.rules.lines);
+          if (pattern && Math.random() < 0.25) {
+            finishRoundWithWinner(room, bp, cid, cards[cid], pattern);
+            return;
+          }
+        }
+      }
+    }
   }, S.CALL_MS);
 }
 
-// lobby countdown, once per second
 setInterval(() => {
   for (const room of Object.values(rooms)) {
     if (room.phase === 'JOINING') {
+      syncBotsInJoiningRooms();
       room.timer--;
       const ready = readyPlayers(room).length;
       if (room.timer <= 0) {
@@ -450,7 +606,6 @@ setInterval(() => {
 }, 1000);
 
 // ---------- Sockets ----------
-// only logged-in players may connect
 io.use((socket, next) => {
   const u = userFromToken(socket.handshake.auth && socket.handshake.auth.token);
   if (!u) return next(new Error('unauthorized'));
@@ -472,9 +627,8 @@ io.on('connection', socket => {
     if (!room) return;
     const p = room.players.get(socket.data.playerId);
     if (p && p.socketId === socket.id) {
-      // during a game, keep the seat so a refresh can reconnect
       if (room.phase === 'JOINING' || removeFully) {
-        if (room.phase === 'JOINING') refundPlayer(room, p);   // leaving a game that already started forfeits the stake
+        if (room.phase === 'JOINING') refundPlayer(room, p);
         p.cardIds.forEach(id => room.taken.delete(id));
         room.players.delete(p.playerId);
         io.to(channel(room.id)).emit('taken', [...room.taken]);
@@ -489,7 +643,7 @@ io.on('connection', socket => {
   socket.on('joinRoom', ({ roomId } = {}) => {
     const room = rooms[roomId];
     if (!room) return;
-    const playerId = socket.data.user.key;      // identity comes from the account, not the client
+    const playerId = socket.data.user.key;
     const name = socket.data.user.username;
     detach(false);
 
@@ -534,7 +688,6 @@ io.on('connection', socket => {
     if (ids.some(id => room.taken.has(id) && !p.cardIds.includes(id))) {
       return socket.emit('notice', 'One of those cards was just taken. Pick again.');
     }
-    // pay for new cards (or get money back for dropped ones)
     const stake = Number(room.id);
     const delta = (ids.length - p.cardIds.length) * stake;
     const user = db.users[p.playerId];
@@ -549,14 +702,13 @@ io.on('connection', socket => {
       saveDb();
       notifyWallet(p.playerId);
     }
-    p.cardIds.forEach(id => room.taken.delete(id)); // changing picks before the game starts is allowed
+    p.cardIds.forEach(id => room.taken.delete(id));
     p.cardIds = ids;
     ids.forEach(id => room.taken.add(id));
     socket.emit('cardsLocked', { cardIds: ids, cards: Object.fromEntries(ids.map(id => [id, cards[id]])) });
     io.to(channel(room.id)).emit('taken', [...room.taken]);
   });
 
-  // the X on a locked card: give it back and refund it, only before the game starts
   socket.on('cancelCard', cardId => {
     const room = currentRoom();
     const p = currentPlayer();
@@ -580,7 +732,6 @@ io.on('connection', socket => {
     const room = currentRoom();
     const p = currentPlayer();
     if (!room || !p || room.phase !== 'PLAYING' || !p.cardIds.length) return;
-    // new clients send { cardId, marks } (bingo on one card); an array means "check all my cards"
     const marks = Array.isArray(payload) ? payload : payload && payload.marks;
     if (!Array.isArray(marks)) return;
     const wanted = Array.isArray(payload) ? null : Number(payload && payload.cardId);
@@ -588,8 +739,6 @@ io.on('connection', socket => {
     const toCheck = (wanted ? p.cardIds.filter(id => id === wanted) : p.cardIds).filter(id => !p.blocked.has(id));
     if (!toCheck.length) return;
 
-    // BINGO only counts if the LAST called number completes it. A press made just as a new
-    // number arrived (under 1.5 s, not yet on the player's screen) is judged without that number.
     let list = room.called;
     if (payload && payload.seen === list.length - 1 && Date.now() - room.lastBallAt < 1500) list = list.slice(0, -1);
     const last = list[list.length - 1];
@@ -601,41 +750,16 @@ io.on('connection', socket => {
     }
     const card = winId && cards[winId];
     if (!pattern) {
-      // the numbers were called but not all tapped: only remind the player
       if (toCheck.some(id => findWinningPattern(cards[id], list, list, fresh(id)))) {
         return socket.emit('notice', 'Not a bingo yet. Check that your squares are called and marked.');
       }
-      // wrong BINGO: lock the card for this round and tell the whole room
       if (wanted) {
         p.blocked.add(wanted);
         io.to(channel(room.id)).emit('cardBlocked', { cardId: wanted });
       }
       return;
     }
-
-    clearInterval(room.callTimer);
-    room.phase = 'ENDED';
-    // pay the winner: the pot minus the house share
-    const pot = room.pot, prize = prizeOf(pot), house = pot - prize;
-    const winner = db.users[p.playerId];
-    if (winner && prize > 0) {
-      winner.balance = (winner.balance || 0) + prize;
-      addTx(p.playerId, 'win', prize, { room: room.id, status: 'done' });
-    }
-    for (const q of room.players.values()) q.paid = 0;
-    room.pot = 0;
-    saveDb();
-    recordRound(room, p.name, winId, { pot, prize, house });
-    notifyWallet(p.playerId, `You won ${prize} ETB!`);
-    io.to(channel(room.id)).emit('winner', {
-      name: p.name,
-      cardId: winId,
-      card,
-      pattern,
-      called: room.called,
-      prize
-    });
-    setTimeout(() => resetRoom(room), S.RESET_MS);
+    finishRoundWithWinner(room, p, winId, card, pattern);
   });
 
   socket.on('leaveRoom', () => detach(true));
@@ -643,8 +767,8 @@ io.on('connection', socket => {
   socket.on('disconnect', () => {
     const room = currentRoom();
     detach(false);
-    // if everybody left mid-game, don't keep calling numbers into the void
-    if (room && room.phase === 'PLAYING' && [...room.players.values()].every(p => !p.socketId)) {
+    const realLeft = room && [...room.players.values()].some(p => !p.isBot && p.socketId);
+    if (room && room.phase === 'PLAYING' && !realLeft) {
       refundAll(room);
       resetRoom(room);
     }
@@ -652,7 +776,6 @@ io.on('connection', socket => {
 });
 
 // ---------- Telegram ----------
-// Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Render > Environment.
 const TG_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const TG_CHAT = (process.env.TELEGRAM_CHAT_ID || '').trim();
 async function telegram(method, body, wait = 15000) {
@@ -667,7 +790,6 @@ async function telegram(method, body, wait = 15000) {
   if (!data.ok) throw new Error(data.description || 'Telegram error');
   return data.result;
 }
-// Posts one request to the admin chat. Returns the photo's Telegram file id, if a photo was sent.
 async function notifyTelegram(t, photo) {
   if (!TG_TOKEN || !TG_CHAT) return null;
   const user = db.users[t.user];
@@ -688,14 +810,13 @@ async function notifyTelegram(t, photo) {
   ]] };
   try {
     if (!photo) { await telegram('sendMessage', { chat_id: TG_CHAT, text, reply_markup }); return null; }
-
     const form = new FormData();
     form.append('chat_id', TG_CHAT);
     form.append('caption', text);
     form.append('reply_markup', JSON.stringify(reply_markup));
     form.append('photo', new Blob([photo], { type: 'image/jpeg' }), `${t.id}.jpg`);
     const sent = await telegram('sendPhoto', form);
-    return sent.photo[sent.photo.length - 1].file_id;   // largest size
+    return sent.photo[sent.photo.length - 1].file_id;
   } catch (e) {
     console.error('Telegram send failed:', e.message);
     return null;
@@ -703,12 +824,11 @@ async function notifyTelegram(t, photo) {
 }
 
 // ---------- Wallet ----------
-// Money moves outside the game (mobile money). Players ask to deposit/withdraw; an admin confirms in /admin.
 const BANKS = { telebirr: 'telebirr', cbe: 'CBE', boa: 'Bank of Abyssinia' };
 const DEPOSIT_NUMBER = process.env.DEPOSIT_NUMBER || '0945842581';
-const MAX_AMOUNT = 100000;     // largest single deposit/withdrawal
-const MIN_DEPOSIT = 20;        // smallest deposit (ETB)
-const MAX_PENDING = 3;         // open requests of each kind per player
+const MAX_AMOUNT = 100000;
+const MIN_DEPOSIT = 20;
+const MAX_PENDING = 3;
 const parseAmount = (v, min = 1) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= MAX_AMOUNT ? n : null; };
 
 function requireUser(req, res, next) {
@@ -725,7 +845,6 @@ function addTx(key, type, amount, extra) {
 }
 const historyOf = key => db.tx.filter(t => t.user === key).slice(-10).reverse()
   .map(t => ({ reason: t.reason || null, id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created, room: t.room || null }));
-// tell the player's open tabs their balance changed
 function notifyWallet(key, message) {
   const u = db.users[key];
   if (!u) return;
@@ -744,7 +863,6 @@ app.post('/api/wallet/deposit', requireUser, async (req, res) => {
   const amount = parseAmount(req.body && req.body.amount, MIN_DEPOSIT);
   if (!amount) return res.status(400).json({ error: `Enter a whole amount from ${MIN_DEPOSIT} to ${MAX_AMOUNT} ETB.` });
   const ref = String((req.body && req.body.ref) || '').replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
-  // optional receipt photo, sent by the page as a JPEG data URL
   let receipt = null;
   const rc = req.body && req.body.receipt;
   if (rc) {
@@ -765,9 +883,8 @@ app.post('/api/wallet/deposit', requireUser, async (req, res) => {
   saveDb();
   const fileId = await notifyTelegram(t, receipt);
   if (receipt) {
-    if (fileId) { t.tg = fileId; t.receipt = true; }      // photo stays on Telegram
+    if (fileId) { t.tg = fileId; t.receipt = true; }
     else {
-      // Telegram is off or down: keep the photo in MongoDB so the proof is not lost
       try { await store.collection('receipts').insertOne({ _id: t.id, data: receipt }); t.receipt = true; }
       catch (e) { console.error('Could not save receipt:', e.message); }
     }
@@ -791,15 +908,14 @@ app.post('/api/wallet/withdraw', requireUser, (req, res) => {
   if (db.tx.filter(t => t.user === key && t.type === 'withdraw' && t.status === 'pending').length >= MAX_PENDING) {
     return res.status(400).json({ error: 'You already have pending withdrawals. Wait for them to be processed.' });
   }
-  user.balance = (user.balance || 0) - amount;        // held until an admin pays it out (refunded if rejected)
+  user.balance = (user.balance || 0) - amount;
   const t = addTx(key, 'withdraw', amount, { account, method, holder });
   saveDb();
-  notifyTelegram(t);   // no need to make the player wait
+  notifyTelegram(t);
   res.json({ ok: true, balance: user.balance, history: historyOf(key) });
 });
 
 // ---------- Admin panel ----------
-// Page: /admin   API: /api/admin/*   (every route checks the login token AND admin status)
 app.get('/admin', (_req, res) => {
   res.set('X-Robots-Tag', 'noindex');
   res.sendFile(path.join(__dirname, 'admin.html'));
@@ -814,7 +930,6 @@ function requireAdmin(req, res, next) {
 }
 const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => { console.error(e); res.status(500).json({ error: 'Server error.' }); });
 
-// who is connected right now: key -> { roomId }
 function onlineMap() {
   const m = new Map();
   for (const sock of io.sockets.sockets.values()) {
@@ -825,11 +940,10 @@ function onlineMap() {
 function dropSessions(key) {
   for (const [h, sess] of Object.entries(db.sessions)) if (sess.user === key) delete db.sessions[h];
 }
-// take a player out of a room (frees their cards) and optionally tell them
 function removePlayer(room, key, kickMessage, refund) {
   const p = room.players.get(key);
   if (!p) return false;
-  if (refund || room.phase === 'JOINING') refundPlayer(room, p);   // bans/deletes during a running game forfeit the stake
+  if (refund || room.phase === 'JOINING') refundPlayer(room, p);
   p.cardIds.forEach(id => room.taken.delete(id));
   room.players.delete(key);
   const sock = p.socketId && io.sockets.sockets.get(p.socketId);
@@ -839,11 +953,9 @@ function removePlayer(room, key, kickMessage, refund) {
     if (kickMessage) sock.emit('kicked', { message: kickMessage });
   }
   io.to(channel(room.id)).emit('taken', [...room.taken]);
-  // nobody left to play for? stop calling numbers into the void
   if (room.phase === 'PLAYING' && [...room.players.values()].every(x => !x.socketId)) { refundAll(room); resetRoom(room); }
   return true;
 }
-// log the account out everywhere: out of rooms, sessions dropped, sockets closed
 function forceLogout(key, message) {
   for (const room of Object.values(rooms)) removePlayer(room, key, null);
   dropSessions(key);
@@ -859,6 +971,98 @@ const findUser = name => {
   const key = typeof name === 'string' ? name.toLowerCase() : '';
   return db.users[key] ? { key, user: db.users[key] } : null;
 };
+
+// ----- bots admin API -----
+app.get('/api/admin/bots', requireAdmin, (_req, res) => {
+  res.json({ bots, state: botState });
+});
+app.post('/api/admin/bots/configure', requireAdmin, (req, res) => {
+  const addCount = Number(req.body && req.body.addCount);
+  const gamesPerBot = Number(req.body && req.body.gamesPerBot);
+  if (!Number.isInteger(addCount) || addCount < 1 || addCount > 100) {
+    return res.status(400).json({ error: 'Bots to add must be between 1 and 100.' });
+  }
+  if (!Number.isInteger(gamesPerBot) || gamesPerBot < 1 || gamesPerBot > 1000) {
+    return res.status(400).json({ error: 'Games per bot must be between 1 and 1000.' });
+  }
+  botState.addCount = addCount;
+  botState.gamesPerBot = gamesPerBot;
+  for (let i = 0; i < addCount; i++) {
+    bots[i].gamesLeft = gamesPerBot;
+    bots[i].enabled = true;
+    bots[i].status = botState.triggered ? (botState.paused ? 'paused' : 'active') : 'idle';
+  }
+  persistBots();
+  syncBotsInJoiningRooms();
+  res.json({ ok: true, bots, state: botState });
+});
+app.post('/api/admin/bots/trigger', requireAdmin, (_req, res) => {
+  botState.triggered = true;
+  botState.paused = false;
+  let activated = 0;
+  for (const b of bots) {
+    if (b.gamesLeft > 0 && b.status !== 'stopped') {
+      b.enabled = true;
+      b.status = 'active';
+      activated++;
+    }
+  }
+  if (activated === 0) {
+    const count = Math.min(100, Math.max(1, botState.addCount || 10));
+    const games = Math.max(1, botState.gamesPerBot || 5);
+    for (let i = 0; i < count; i++) {
+      bots[i].gamesLeft = games;
+      bots[i].enabled = true;
+      bots[i].status = 'active';
+    }
+  }
+  persistBots();
+  syncBotsInJoiningRooms();
+  res.json({ ok: true, bots, state: botState });
+});
+app.post('/api/admin/bots/pause', requireAdmin, (_req, res) => {
+  botState.paused = true;
+  for (const b of bots) if (b.enabled && b.status === 'active') b.status = 'paused';
+  persistBots();
+  res.json({ ok: true, bots, state: botState });
+});
+app.post('/api/admin/bots/resume', requireAdmin, (_req, res) => {
+  botState.paused = false;
+  botState.triggered = true;
+  for (const b of bots) if (b.enabled && b.gamesLeft > 0) b.status = 'active';
+  persistBots();
+  syncBotsInJoiningRooms();
+  res.json({ ok: true, bots, state: botState });
+});
+app.post('/api/admin/bots/edit', requireAdmin, (req, res) => {
+  const id = Number(req.body && req.body.id);
+  if (!Number.isInteger(id) || id < 1 || id > 100) return res.status(404).json({ error: 'Bot not found.' });
+  const bot = bots[id - 1];
+  if (req.body && typeof req.body.name === 'string' && req.body.name.trim()) {
+    bot.name = cleanName(req.body.name);
+    for (const room of Object.values(rooms)) {
+      const p = room.players.get(`bot_${id}`);
+      if (p) p.name = bot.name;
+    }
+  }
+  const addGames = Number(req.body && req.body.addGames);
+  if (Number.isInteger(addGames) && addGames > 0) {
+    bot.gamesLeft += addGames;
+    if (bot.status === 'stopped' || bot.status === 'idle') {
+      bot.enabled = botState.triggered;
+      bot.status = botState.triggered ? (botState.paused ? 'paused' : 'active') : 'idle';
+    }
+  }
+  if (req.body && req.body.stop) {
+    bot.gamesLeft = 0;
+    bot.enabled = false;
+    bot.status = 'stopped';
+    removeBotsFromRooms(id);
+  }
+  persistBots();
+  syncBotsInJoiningRooms();
+  res.json({ ok: true, bot, bots, state: botState });
+});
 
 // ----- overview -----
 app.get('/api/admin/overview', requireAdmin, (_req, res) => {
@@ -878,7 +1082,7 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
   });
 });
 
-// ----- payments (deposit / withdrawal requests) -----
+// ----- payments -----
 app.get('/api/admin/payments', requireAdmin, (_req, res) => {
   const row = t => ({
     id: t.id, type: t.type, amount: t.amount, status: t.status, created: t.created, updated: t.updated || null,
@@ -897,7 +1101,6 @@ app.get('/api/admin/receipt/:id', requireAdmin, async (req, res) => {
     if (!t || !t.receipt) return res.status(404).json({ error: 'No receipt.' });
     let image;
     if (t.tg) {
-      // fetched through the server, so the bot token never reaches the browser
       const file = await telegram('getFile', { file_id: t.tg });
       const r = await fetch(`https://api.telegram.org/file/bot${TG_TOKEN}/${file.file_path}`, { signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error('Telegram download failed');
@@ -931,7 +1134,6 @@ app.post('/api/admin/payments/resolve', requireAdmin, (req, res) => {
   res.json({ ok: true, status: r.status });
 });
 
-// Approve / Dismiss buttons pressed in the Telegram group
 async function onButton(q) {
   if (!q.message || String(q.message.chat.id) !== TG_CHAT) return;
   const [action, id] = String(q.data).split(':');
@@ -974,7 +1176,6 @@ async function listenTelegram() {
   }
 }
 
-// ----- payment accounts (editable by the admin) -----
 const BANK_IDS = ['telebirr', 'cbe', 'boa'];
 function payInfo() {
   const p = { holder: 'Yohannes Tedros', telebirr: DEPOSIT_NUMBER, cbe: '1000264388914', boa: '205702083', ...adminData.settings.PAY };
@@ -991,7 +1192,6 @@ app.post('/api/admin/pay', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-// ----- admin adds or removes money -----
 app.post('/api/admin/users/balance', requireAdmin, (req, res) => {
   const key = String(req.body.username || '').toLowerCase(), user = db.users[key];
   const amount = parseAmount(req.body.amount), add = req.body.action === 'add';
@@ -1005,7 +1205,6 @@ app.post('/api/admin/users/balance', requireAdmin, (req, res) => {
   res.json({ ok: true, balance: user.balance });
 });
 
-// ----- phone number (asked once from accounts that have none) -----
 app.post('/api/phone', requireUser, (req, res) => {
   const user = db.users[req.user.key], phone = cleanPhone(req.body && req.body.phone);
   if (!phone) return res.status(400).json({ error: 'Enter a valid phone number.' });
@@ -1013,8 +1212,7 @@ app.post('/api/phone', requireUser, (req, res) => {
   res.json({ ok: true });
 });
 
-// ----- private messages between a player and the admin -----
-const KEEP_MS = 3 * 24 * 3600e3;          // messages and payment history are deleted after 3 days
+const KEEP_MS = 3 * 24 * 3600e3;
 const threadOf = key => db.msgs.filter(m => m.user === key && m.time > Date.now() - KEEP_MS);
 function addMsg(user, from, text) {
   db.msgs.push({ id: crypto.randomBytes(8).toString('hex'), user, from, text, time: Date.now(), read: false });
@@ -1060,7 +1258,6 @@ app.post('/api/admin/messages', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-// Deletes anything older than 3 days. Balances are not touched; pending requests stay until handled.
 function deleteOld() {
   const cutoff = Date.now() - KEEP_MS;
   const gone = db.tx.filter(t => t.status !== 'pending' && (t.updated || t.created) < cutoff);
@@ -1070,7 +1267,6 @@ function deleteOld() {
   saveDb();
 }
 
-// ----- winning patterns -----
 app.get('/api/admin/patterns', requireAdmin, (_req, res) => {
   const on = new Set(activePatterns().map(p => p.id));
   res.json(PATTERNS.map(p => ({ id: p.id, name: p.name, balls: Math.round(p.balls), shape: p.shapes[0], ways: p.shapes.length, on: on.has(p.id) })));
@@ -1080,12 +1276,10 @@ app.post('/api/admin/patterns', requireAdmin, (req, res) => {
   if (!ids.length) return res.status(400).json({ error: 'Choose at least one pattern.' });
   adminData.settings = { ...adminData.settings, PATTERNS: ids };
   saveDb();
-  // players waiting for the next round see the new rules straight away
   Object.values(rooms).filter(r => r.phase === 'JOINING').forEach(r => io.to(channel(r.id)).emit('rules', rulesNow()));
   res.json({ ok: true });
 });
 
-// ----- 1. accounts -----
 app.get('/api/admin/users', requireAdmin, (req, res) => {
   const q = String(req.query.q || '').toLowerCase().trim();
   const online = onlineMap();
@@ -1123,7 +1317,7 @@ app.post('/api/admin/users/delete', requireAdmin, (req, res) => {
 });
 app.post('/api/admin/users/reset-password', requireAdmin, wrap(async (req, res) => {
   const t = guardTarget(req, res); if (!t) return;
-  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';   // no look-alike characters
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
   const temp = Array.from(crypto.randomBytes(10), b => alphabet[b % alphabet.length]).join('');
   const { salt, hash } = await hashPassword(temp);
   t.user.salt = salt; t.user.hash = hash;
@@ -1131,19 +1325,18 @@ app.post('/api/admin/users/reset-password', requireAdmin, wrap(async (req, res) 
   res.json({ ok: true, username: t.user.username, tempPassword: temp });
 }));
 
-// ----- 2. live rooms -----
 app.get('/api/admin/rooms', requireAdmin, (_req, res) => {
   res.json(Object.values(rooms).map(r => ({
     id: r.id, name: r.name, phase: r.phase, timer: r.timer, game: r.game,
     called: r.called, taken: r.taken.size,
-    players: [...r.players.values()].map(p => ({ username: p.name, cards: p.cardIds.length, connected: !!p.socketId }))
+    players: [...r.players.values()].map(p => ({ username: p.name, cards: p.cardIds.length, connected: !!p.socketId || !!p.isBot }))
   })));
 });
 app.post('/api/admin/rooms/reset', requireAdmin, (req, res) => {
   const room = rooms[req.body && req.body.roomId];
   if (!room) return res.status(404).json({ error: 'No such room.' });
   io.to(channel(room.id)).emit('notice', room.phase === 'ENDED' ? 'This room was reset by an admin.' : 'This room was reset by an admin. Your stake was returned.');
-  if (room.phase !== 'ENDED') refundAll(room);       // a cancelled round gives everyone their stake back
+  if (room.phase !== 'ENDED') refundAll(room);
   resetRoom(room);
   res.json({ ok: true });
 });
@@ -1155,7 +1348,6 @@ app.post('/api/admin/rooms/kick', requireAdmin, (req, res) => {
   res.json({ ok });
 });
 
-// ----- 3. announcements -----
 app.post('/api/admin/announce', requireAdmin, (req, res) => {
   const message = String((req.body && req.body.message) || '').trim().slice(0, 200);
   const target = String((req.body && req.body.roomId) || 'all');
@@ -1173,7 +1365,6 @@ app.post('/api/admin/announce', requireAdmin, (req, res) => {
   res.json({ ok: true, reached });
 });
 
-// ----- 4. settings -----
 app.get('/api/admin/settings', requireAdmin, (_req, res) => {
   res.json({ settings: S, defaults: DEFAULTS, limits: LIMITS });
 });
@@ -1191,12 +1382,10 @@ app.post('/api/admin/settings', requireAdmin, (req, res) => {
   Object.assign(S, next);
   adminData.settings = { ...adminData.settings, ...S };
   saveDb();
-  // a lobby already counting down should not wait longer than the new limit
   for (const room of Object.values(rooms)) if (room.phase === 'JOINING') room.timer = Math.min(room.timer, S.JOIN_SECONDS);
   res.json({ ok: true, settings: S });
 });
 
-// ----- 5. round history -----
 app.get('/api/admin/history', requireAdmin, (_req, res) => {
   res.json(adminData.history.slice(-100).reverse());
 });
@@ -1204,9 +1393,10 @@ app.get('/api/admin/history', requireAdmin, (_req, res) => {
 const PORT = process.env.PORT || 3000;
 let ready = false;
 async function start() {
-  await loadDb();               // never accept players before the data is loaded
+  await loadDb();
   applySettings();
   for (const room of Object.values(rooms)) room.timer = S.JOIN_SECONDS;
+  syncBotsInJoiningRooms();
   ready = true;
   deleteOld();
   setInterval(deleteOld, 10 * 60e3);
@@ -1215,7 +1405,6 @@ async function start() {
 }
 start().catch(e => { console.error('Could not start:', e.message); process.exit(1); });
 
-// Render sends SIGTERM before a restart: return the stakes of unfinished games, then save.
 process.once('SIGTERM', async () => {
   if (ready) {
     for (const room of Object.values(rooms)) {
