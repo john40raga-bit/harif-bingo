@@ -1,847 +1,727 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="robots" content="noindex">
-<title>Bingo Admin</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin</title>
 <style>
-  :root { --accent:#00ffcc; --bg:#072b21; --panel:rgba(0,0,0,.4); --gold:#f1c40f; --danger:#e74c3c; --ok:#2ecc71; --muted:#9bb5ab; }
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1b1f24; --muted:#57606a; --line:#d8dee4;
+          --accent:#0969da; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; }
   * { box-sizing:border-box; }
-  body { background:var(--bg); color:#fff; font-family:sans-serif; margin:0; padding:0 0 40px; }
-  a { color:var(--gold); }
-  header { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:12px 16px; background:rgba(0,0,0,.5); border-bottom:2px solid var(--accent); }
-  header h1 { margin:0; font-size:20px; color:var(--accent); }
-  header .who { font-size:13px; color:var(--muted); }
-  header .who button, header .who a { margin-left:10px; }
-  main { max-width:1000px; margin:0 auto; padding:14px; }
-  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-bottom:14px; }
-  .stat { background:var(--panel); border:1px solid var(--accent); border-radius:8px; padding:8px; text-align:center; }
-  .stat b { display:block; font-size:22px; color:var(--accent); }
-  .stat span { font-size:10px; text-transform:uppercase; color:var(--muted); }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  a { color:var(--accent); }
+  .wrap { max-width:1120px; margin:0 auto; padding:20px; }
+  .top { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:16px; }
+  .top h1 { margin:0; font-size:20px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:14px; }
   .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
-  .tabs button { flex:1; min-width:90px; padding:10px; border-radius:8px; border:1px solid var(--accent); background:rgba(0,0,0,.5); color:#fff; font-weight:800; cursor:pointer; }
-  .tabs button.on { background:var(--accent); color:#000; }
-  .panel { display:none; }
-  .panel.on { display:block; }
-  .card { background:var(--panel); border:1px solid var(--accent); border-radius:10px; padding:12px; margin-bottom:12px; }
-  .card h3 { margin:0 0 8px; font-size:16px; color:var(--gold); display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
-  .tablewrap { overflow-x:auto; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th { text-align:left; color:var(--muted); font-size:11px; text-transform:uppercase; padding:6px; }
-  td { padding:6px; border-top:1px solid rgba(255,255,255,.1); vertical-align:middle; }
-  input, select, textarea { background:#fff; color:#000; border:none; border-radius:6px; padding:9px; font-size:14px; font-weight:bold; width:100%; }
-  textarea { resize:vertical; min-height:80px; font-family:inherit; }
-  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
-  button.btn { padding:8px 12px; border:none; border-radius:8px; font-weight:bold; cursor:pointer; background:var(--accent); color:#000; font-size:13px; }
-  button.btn.gold { background:var(--gold); }
-  button.btn.red { background:var(--danger); color:#fff; }
-  button.btn.grey { background:#555; color:#fff; }
-  button.btn:disabled { opacity:.5; cursor:not-allowed; }
-  .row { display:flex; gap:6px; flex-wrap:wrap; }
-  .badge { display:inline-block; font-size:10px; font-weight:bold; padding:2px 6px; border-radius:10px; margin-left:4px; color:#000; }
-  .b-admin { background:var(--gold); } .b-ban { background:var(--danger); color:#fff; } .b-on { background:var(--ok); } .b-off { background:#777; color:#fff; }
-  .chips { display:flex; flex-wrap:wrap; gap:3px; margin-top:6px; }
-  .chip { background:#fff; color:#000; font-size:11px; font-weight:bold; padding:2px 5px; border-radius:4px; }
-  .muted { color:var(--muted); font-size:12px; }
-  .msg { min-height:18px; margin-top:8px; font-size:13px; font-weight:bold; }
-  .msg.err { color:var(--danger); } .msg.ok { color:var(--ok); }
-  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
-  .hint { font-size:11px; color:var(--muted); margin-top:3px; }
-  #login { max-width:360px; margin:60px auto; text-align:center; }
-  #login input { margin-bottom:10px; text-align:center; }
-  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.75); display:none; align-items:center; justify-content:center; z-index:100; padding:16px; }
-  .overlay .box { background:var(--bg); border:2px solid var(--accent); border-radius:12px; padding:20px; max-width:380px; width:100%; text-align:center; }
-  .temp { font-family:monospace; font-size:26px; letter-spacing:2px; background:#000; color:var(--gold); padding:10px; border-radius:8px; margin:12px 0; user-select:all; }
-  #app { display:none; }
-  .chat-list { height:40vh; overflow-y:auto; background:#0f0f0f; border:1px solid #444; border-radius:12px; padding:8px; display:flex; flex-direction:column; gap:10px; }
-  .bub { align-self:flex-start; max-width:80%; background:#141414; color:#fff; padding:10px 16px; border-radius:12px; border-bottom:3px solid #00ffcc; white-space:pre-wrap; overflow-wrap:anywhere; text-align:left; }
-  .bub.me { align-self:flex-end; }
-  .bub b { display:block; color:#00ffcc; font-size:13px; }
-  .bub small { display:block; color:#999; font-size:11px; margin-top:4px; }
-  .bub i { font-style:normal; margin-left:4px; }
-  .chat-pill { display:flex; gap:8px; margin-top:12px; background:#1b1b1b; border:1px solid #444; border-radius:99px; padding:6px 6px 6px 18px; }
-  .chat-pill input { flex:1; min-width:0; background:none !important; border:0 !important; color:#fff !important; outline:none; font-size:15px; margin:0 !important; }
-  .chat-pill button { width:46px; height:46px; flex:none; border-radius:50%; border:0; background:#3498db; color:#fff; cursor:pointer; }
-  .in-row { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; text-align:left; background:#141414; color:#fff; border:0; border-left:4px solid #00ffcc; border-radius:8px; padding:12px; margin-bottom:8px; cursor:pointer; }
-  .in-row b { color:#00ffcc; display:block; }
-  .in-row small { color:#999; }
-  .dot { background:#e74c3c; color:#fff; border-radius:99px; padding:1px 7px; font-size:11px; font-weight:800; margin-left:6px; }
-  .bot-options { display:none; background:rgba(0,0,0,.35); border:1px solid var(--gold); border-radius:8px; padding:12px; margin-top:10px; }
+  .tab { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:8px 14px; cursor:pointer; color:var(--ink); }
+  .tab.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:12px; background:#fafbfc; }
+  .stat .k { font-size:12px; color:var(--muted); }
+  .stat .v { font-size:22px; font-weight:600; margin-top:2px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:600; }
+  input, select, textarea { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
+  button { font:inherit; padding:7px 12px; border-radius:6px; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.danger { background:var(--bad); color:#fff; border-color:var(--bad); }
+  button.warn { background:var(--warn); color:#fff; border-color:var(--warn); }
+  button.ok { background:var(--ok); color:#fff; border-color:var(--ok); }
+  button.btn { border:1px solid var(--line); border-radius:6px; padding:7px 12px; font-weight:600; background:#fff; color:var(--ink); }
+  button.btn.gold { background:#b38600; color:#fff; border-color:#b38600; }
+  button.btn.grey { background:#57606a; color:#fff; border-color:#57606a; }
+  button.btn.red { background:var(--bad); color:#fff; border-color:var(--bad); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .pill.ok { background:#dafbe1; color:var(--ok); }
+  .pill.warn { background:#fff8c5; color:var(--warn); }
+  .pill.bad { background:#ffebe9; color:var(--bad); }
+  .pill.muted { background:#eaeef2; color:var(--muted); }
+  .msg { margin-top:10px; font-size:13px; }
+  .msg.ok { color:var(--ok); }
+  .msg.err { color:var(--bad); }
+  .rooms { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:12px; }
+  .room-card { border:1px solid var(--line); border-radius:8px; padding:14px; background:#fafbfc; }
+  .mini { width:auto; border-collapse:collapse; margin:6px 0; }
+  .mini td { width:14px; height:14px; padding:0; border:1px solid #c8d1da; background:#fff; }
+  .mini td.on { background:var(--accent); border-color:var(--accent); }
+  .pat-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; }
+  .pat { border:1px solid var(--line); border-radius:8px; padding:10px; background:#fafbfc; display:flex; flex-direction:column; gap:6px; }
+  .pat label { display:flex; gap:6px; align-items:center; font-weight:600; cursor:pointer; }
+  .login-box { max-width:360px; margin:80px auto; }
+  .muted { color:var(--muted); }
+  .chat-layout { display:grid; grid-template-columns:260px 1fr; gap:12px; min-height:360px; }
+  .chat-users { border:1px solid var(--line); border-radius:6px; overflow:auto; max-height:420px; }
+  .chat-user { padding:9px 10px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .chat-user:hover, .chat-user.active { background:#f0f6ff; }
+  .chat-thread { border:1px solid var(--line); border-radius:6px; padding:10px; display:flex; flex-direction:column; }
+  .chat-msgs { flex:1; overflow:auto; max-height:320px; display:flex; flex-direction:column; gap:6px; margin-bottom:8px; }
+  .cmsg { padding:7px 10px; border-radius:8px; max-width:78%; font-size:13px; }
+  .cmsg.user { background:#eef2f6; align-self:flex-start; }
+  .cmsg.admin { background:#ddf4ff; align-self:flex-end; }
+  .bot-options { display:none; margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:8px; background:#fafbfc; }
   .bot-options.open { display:block; }
-  .stake-checks { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
-  .stake-chip { display:inline-flex; align-items:center; gap:6px; background:rgba(0,0,0,.45); border:1px solid var(--accent); border-radius:8px; padding:7px 11px; color:#fff; font-size:13px; font-weight:bold; cursor:pointer; margin:0; }
-  .stake-chip input { width:auto; margin:0; accent-color:var(--accent); }
-  .icon-btn { background:none; border:1px solid var(--accent); color:var(--accent); border-radius:6px; padding:4px 8px; cursor:pointer; font-size:13px; }
-  .icon-btn.pause { border-color:var(--gold); color:var(--gold); }
-  .icon-btn.play { border-color:var(--ok); color:var(--ok); }
+  .overlay-box { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; padding:16px; z-index:40; }
+  .modal-card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; width:100%; max-width:420px; }
 </style>
 </head>
 <body>
-
-<div id="login" class="card" style="display:none;">
-  <h1 style="color:var(--accent); margin-top:0;">Bingo Admin</h1>
-  <p id="login-note" class="muted">Log in with an admin account.</p>
-  <div id="login-form">
-    <input id="lUser" type="text" placeholder="Username" autocomplete="username" autocapitalize="none">
-    <input id="lPass" type="password" placeholder="Password" autocomplete="current-password">
-    <button class="btn" style="width:100%; padding:12px;" id="lBtn" onclick="doLogin()">LOG IN</button>
+<div class="wrap">
+  <div id="login-view" class="card login-box" style="display:none">
+    <h1 style="margin:0 0 6px">Admin Sign In</h1>
+    <p class="muted" style="margin:0 0 14px">Use an account listed in ADMIN_USERNAMES.</p>
+    <form id="login-form" style="display:flex;flex-direction:column;gap:10px">
+      <input id="l-user" placeholder="Username" autocomplete="username" required>
+      <input id="l-pass" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button class="primary" type="submit">Sign in</button>
+    </form>
+    <div id="l-msg" class="msg err"></div>
   </div>
-  <div id="login-msg" class="msg err"></div>
-  <p><a href="/">Back to the game</a></p>
-</div>
 
-<div id="app">
-  <header>
-    <h1>🎱 Bingo Admin</h1>
-    <div class="who"><span id="me"></span><a href="/">Game</a><button class="btn grey" onclick="logout()">Log out</button></div>
-  </header>
-  <main>
-    <div class="stats" id="stats"></div>
+  <div id="app-view" style="display:none">
+    <div class="top">
+      <div class="row">
+        <h1>Admin</h1>
+        <span id="who" class="muted"></span>
+      </div>
+      <div class="row">
+        <a href="/">Back to game</a>
+        <button id="refresh-btn" type="button">Refresh</button>
+        <button id="logout-btn" type="button">Sign out</button>
+      </div>
+    </div>
 
     <div class="tabs" id="tabs">
-      <button data-tab="rooms" class="on">Live rooms</button>
-      <button data-tab="payments">Payments <span id="pay-badge" class="badge b-ban" style="display:none;"></span></button>
-      <button data-tab="accounts">Accounts</button>
-      <button data-tab="bots">Bots</button>
-      <button data-tab="announce">Announce</button>
-      <button data-tab="settings">Settings</button>
-      <button data-tab="messages">Messages</button>
-      <button data-tab="history">History</button>
+      <button class="tab active" data-tab="overview">Overview</button>
+      <button class="tab" data-tab="payments">Payments</button>
+      <button class="tab" data-tab="users">Users</button>
+      <button class="tab" data-tab="rooms">Rooms</button>
+      <button class="tab" data-tab="bots">Bots</button>
+      <button class="tab" data-tab="messages">Messages <span id="msg-badge" class="pill warn" style="display:none">0</span></button>
+      <button class="tab" data-tab="patterns">Patterns</button>
+      <button class="tab" data-tab="settings">Settings</button>
+      <button class="tab" data-tab="history">History</button>
     </div>
 
-    <!-- LIVE ROOMS -->
-    <div class="panel on" id="panel-rooms">
-      <p class="muted">Updates every 3 seconds.</p>
-      <div id="rooms"></div>
-    </div>
+    <section id="tab-overview" class="card"></section>
 
-    <!-- PAYMENTS -->
-    <div class="panel" id="panel-payments">
-      <div class="card">
-        <h3>Waiting for you <button class="btn grey" onclick="loadPayments()">Refresh</button></h3>
-        <div class="muted">Deposit: check the money arrived, then Approve to add it to the player's balance. Withdrawal: send the money to the account number yourself, then press Paid. Reject returns a withdrawal to the player's balance.</div>
-        <div class="msg" id="pay-msg"></div>
-        <div class="tablewrap">
-          <table>
-            <thead><tr><th>When</th><th>Player</th><th>Type</th><th>Amount</th><th>Details</th><th></th></tr></thead>
-            <tbody id="pay-pending"></tbody>
-          </table>
+    <section id="tab-payments" class="card" style="display:none">
+      <h2 style="margin:0 0 10px">Deposit &amp; Withdrawal Accounts</h2>
+      <form id="pay-form" class="row" style="margin-bottom:6px">
+        <select id="pay-bank">
+          <option value="telebirr">telebirr</option>
+          <option value="cbe">CBE</option>
+          <option value="boa">Bank of Abyssinia</option>
+        </select>
+        <input id="pay-name" placeholder="Account holder name" required>
+        <input id="pay-num" placeholder="Account / phone number" required>
+        <button class="primary" type="submit">Save</button>
+      </form>
+      <div id="pay-msg" class="msg"></div>
+      <h2 style="margin:18px 0 8px">Pending Requests</h2>
+      <table><thead><tr><th>When</th><th>User</th><th>Type</th><th>Amount</th><th>Details</th><th></th></tr></thead><tbody id="pay-pending"></tbody></table>
+      <h2 style="margin:18px 0 8px">Recent</h2>
+      <table><thead><tr><th>When</th><th>User</th><th>Type</th><th>Amount</th><th>Status</th><th>By</th></tr></thead><tbody id="pay-recent"></tbody></table>
+    </section>
+
+    <section id="tab-users" class="card" style="display:none">
+      <div class="row" style="margin-bottom:12px">
+        <input id="u-search" placeholder="Search username…">
+        <button id="u-find" type="button">Search</button>
+        <span id="u-count" class="muted"></span>
+      </div>
+      <table><thead><tr><th>User</th><th>Phone</th><th>Balance</th><th>State</th><th>Last login</th><th>Actions</th></tr></thead><tbody id="u-rows"></tbody></table>
+      <div id="u-msg" class="msg"></div>
+    </section>
+
+    <section id="tab-rooms" class="card" style="display:none">
+      <div class="row" style="margin-bottom:12px">
+        <select id="ann-room">
+          <option value="all">All rooms</option>
+          <option value="10">Room 10</option>
+          <option value="20">Room 20</option>
+          <option value="50">Room 50</option>
+          <option value="100">Room 100</option>
+        </select>
+        <input id="ann-text" placeholder="Announcement message…" style="flex:1;min-width:220px">
+        <button class="primary" id="ann-send" type="button">Send</button>
+      </div>
+      <div id="ann-msg" class="msg"></div>
+      <div id="rooms-grid" class="rooms" style="margin-top:12px"></div>
+    </section>
+
+    <section id="tab-bots" class="card" style="display:none">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div>
+          <h2 style="margin:0">Bots (100 Ethiopian Bots)</h2>
+          <div class="muted" id="bot-summary">Loading…</div>
+        </div>
+        <div class="row">
+          <button class="btn gold" id="botTriggerBtn" type="button" onclick="triggerBots()">Bot</button>
+          <button class="btn grey" id="botPauseBtn" type="button" style="display:none" onclick="pauseBots()">Pause</button>
+          <button class="btn" id="botResumeBtn" type="button" style="display:none" onclick="resumeBots()">Resume</button>
+          <button class="btn red" id="botStopBtn" type="button" style="display:none" onclick="stopBots()">Stop</button>
+          <button class="btn" id="botAddBtn" type="button" onclick="toggleAddBotPanel()">Add bot</button>
         </div>
       </div>
-      <div class="card">
-        <h3>Recently handled</h3>
-        <div class="tablewrap">
-          <table>
-            <thead><tr><th>When</th><th>Player</th><th>Type</th><th>Amount</th><th>Result</th><th>By</th></tr></thead>
-            <tbody id="pay-recent"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
 
-    <!-- ACCOUNTS -->
-    <div class="panel" id="panel-accounts">
-      <div class="card">
-        <input id="search" type="text" placeholder="Search username…" autocomplete="off">
-        <div class="msg" id="acc-msg"></div>
-        <div class="muted" id="acc-count"></div>
-        <div class="tablewrap">
-          <table>
-            <thead><tr><th>Player</th><th>Balance</th><th>Joined</th><th>Last login</th><th>Where</th><th>Actions</th></tr></thead>
-            <tbody id="users"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- BOTS -->
-    <div class="panel" id="panel-bots">
-      <div class="card">
-        <h3>
-          <span>🤖 Bots (1–100)</span>
+      <div id="bot-options" class="bot-options">
+        <div class="row" style="gap:14px;flex-wrap:wrap">
+          <label class="row">Bots to add (1–100): <input id="bot-add-count" type="number" min="1" max="100" value="10" style="width:85px"></label>
+          <label class="row">Games per bot: <input id="bot-games-count" type="number" min="1" max="1000" value="5" style="width:85px"></label>
           <div class="row">
-            <button class="btn gold" id="botTriggerBtn" onclick="triggerBots()">Bot</button>
-            <button class="btn grey" id="botPauseBtn" style="display:none;" onclick="pauseBots()">Pause</button>
-            <button class="btn" id="botResumeBtn" style="display:none;" onclick="resumeBots()">Resume</button>
-            <button class="btn" onclick="toggleAddBotPanel()">Add bot</button>
+            <span class="muted">Stakes:</span>
+            <label class="row"><input type="checkbox" class="bot-stake-cb" value="10" checked> 10</label>
+            <label class="row"><input type="checkbox" class="bot-stake-cb" value="20" checked> 20</label>
+            <label class="row"><input type="checkbox" class="bot-stake-cb" value="50" checked> 50</label>
+            <label class="row"><input type="checkbox" class="bot-stake-cb" value="100" checked> 100</label>
           </div>
-        </h3>
-        <div class="muted" id="bot-status-line">Status: idle</div>
-
-        <div class="bot-options" id="bot-options">
-          <div class="grid2">
-            <div>
-              <label for="botAddCount">How many bots to add (1–100)</label>
-              <input id="botAddCount" type="number" min="1" max="100" value="10">
-            </div>
-            <div>
-              <label for="botGamesCount">How many games should they play</label>
-              <input id="botGamesCount" type="number" min="1" max="1000" value="5">
-            </div>
-          </div>
-          <div style="margin-top:8px;">
-            <label>Which stake(s) must bots play (ETB)</label>
-            <div class="stake-checks" id="botStakeChecks">
-              <label class="stake-chip"><input type="checkbox" class="bot-stake" value="10" checked> 10 ETB</label>
-              <label class="stake-chip"><input type="checkbox" class="bot-stake" value="20" checked> 20 ETB</label>
-              <label class="stake-chip"><input type="checkbox" class="bot-stake" value="50" checked> 50 ETB</label>
-              <label class="stake-chip"><input type="checkbox" class="bot-stake" value="100" checked> 100 ETB</label>
-            </div>
-            <div class="hint">Bots are distributed across the checked stakes (one room per bot). Each bot picks 1 random card at a random moment during the countdown and counts into the room's locked cards, pot, and prize.</div>
-          </div>
-          <div class="row" style="margin-top:10px;">
-            <button class="btn gold" onclick="saveBotConfig()">Apply</button>
-          </div>
-        </div>
-
-        <div class="msg" id="bot-msg"></div>
-
-        <div class="tablewrap" style="margin-top:10px;">
-          <table>
-            <thead><tr><th>#</th><th>Name</th><th>Stakes</th><th>Current games</th><th>Played</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody id="bots-list"></tbody>
-          </table>
+          <button class="primary" type="button" onclick="saveBotConfig()">Save Bot Config</button>
         </div>
       </div>
-    </div>
 
-    <!-- ANNOUNCE -->
-    <div class="panel" id="panel-announce">
-      <div class="card">
-        <h3>📢 Send an announcement</h3>
-        <label for="annTarget">Send to</label>
-        <select id="annTarget"></select>
-        <label for="annText">Message <span id="annCount" class="muted">0/200</span></label>
-        <textarea id="annText" maxlength="200" placeholder="e.g. Server restarts in 5 minutes."></textarea>
-        <div class="row" style="margin-top:10px;"><button class="btn gold" id="annBtn" onclick="sendAnnounce()">SEND</button></div>
-        <div class="msg" id="ann-msg"></div>
-        <div class="hint">Players see it as a banner at the top of their screen for about 12 seconds.</div>
+      <div id="bot-msg" class="msg"></div>
+      <div style="overflow:auto;margin-top:10px">
+        <table>
+          <thead>
+            <tr><th>#</th><th>Name</th><th>Status</th><th>Games Left</th><th>Played</th><th>Stakes</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="bot-rows"></tbody>
+        </table>
       </div>
-    </div>
+    </section>
 
-    <!-- SETTINGS -->
-    <div class="panel" id="panel-settings">
-      <div class="card">
-        <h3>🏦 Payment accounts</h3>
-        <div class="row"><button type="button" data-bank="telebirr" onclick="pickPay('telebirr')" style="background:#fff;color:#000;border:3px solid transparent;border-radius:12px;padding:6px;width:80px;cursor:pointer;font-weight:800;font-size:11px;">telebirr</button><button type="button" data-bank="cbe" onclick="pickPay('cbe')" style="background:#fff;color:#000;border:3px solid transparent;border-radius:12px;padding:6px;width:80px;cursor:pointer;font-weight:800;font-size:11px;">CBE</button><button type="button" data-bank="boa" onclick="pickPay('boa')" style="background:#fff;color:#000;border:3px solid transparent;border-radius:12px;padding:6px;width:80px;cursor:pointer;font-weight:800;font-size:11px;">Abyssinia</button></div>
-        <div id="p-view" style="display:none;margin:10px 0;"><div id="p-info"></div><button class="btn" onclick="editPay()">✏️ Edit</button></div>
-        <div id="p-edit" style="display:none;margin:10px 0;"><input id="p-name" placeholder="Account name"><input id="p-number" placeholder="Account number"><button class="btn" onclick="savePay()">SAVE</button></div>
-        <div class="msg" id="p-msg"></div>
-        <h3>⚙️ Game settings</h3>
-        <div class="grid2" id="settings-form"></div>
-        <div class="row" style="margin-top:14px;">
-          <button class="btn" id="setSave" onclick="saveSettings()">SAVE</button>
-          <button class="btn grey" onclick="fillDefaults()">Restore defaults</button>
+    <section id="tab-messages" class="card" style="display:none">
+      <div class="chat-layout">
+        <div id="chat-users" class="chat-users"></div>
+        <div class="chat-thread">
+          <div id="chat-title" class="muted" style="margin-bottom:6px">Select a user</div>
+          <div id="chat-msgs" class="chat-msgs"></div>
+          <form id="chat-form" class="row" style="display:none">
+            <input id="chat-input" placeholder="Reply…" style="flex:1" required>
+            <button class="primary" type="submit">Send</button>
+          </form>
         </div>
-        <div class="msg" id="set-msg"></div>
       </div>
-      <div class="card">
-        <h3>🎯 Winning patterns (easy → hard)</h3>
-        <div class="hint">Completing any ticked pattern wins. Changes apply from the next round.</div>
-        <div id="pat-list" style="margin:10px 0;"></div>
-        <button class="btn" onclick="savePatterns()">SAVE PATTERNS</button>
-        <div class="msg" id="pat-msg"></div>
-      </div>
-    </div>
+    </section>
 
-    <div class="panel" id="panel-messages">
-      <div class="card">
-        <h3>✉️ Messages (deleted after 3 days)</h3>
-        <div id="m-host"></div>
+    <section id="tab-patterns" class="card" style="display:none">
+      <div id="pat-grid" class="pat-grid"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="pat-save" type="button">Save patterns</button>
+        <span id="pat-msg" class="msg" style="margin:0"></span>
       </div>
-    </div>
+    </section>
 
-    <div class="panel" id="panel-history">
-      <div class="card">
-        <h3>Recent rounds <button class="btn grey" onclick="loadHistory()">Refresh</button></h3>
-        <div class="tablewrap">
-          <table>
-            <thead><tr><th>When</th><th>Room</th><th>Game</th><th>Winner</th><th>Card</th><th>Pot</th><th>Prize</th><th>House</th><th>Balls</th><th>Players</th></tr></thead>
-            <tbody id="history"></tbody>
-          </table>
-        </div>
-        <div class="muted" id="hist-empty"></div>
-      </div>
-    </div>
-  </main>
-</div>
+    <section id="tab-settings" class="card" style="display:none">
+      <form id="set-form"></form>
+      <div id="set-msg" class="msg"></div>
+    </section>
 
-<!-- EDIT BOT MODAL -->
-<div class="overlay" id="bot-edit-overlay" onclick="this.style.display='none'">
-  <div class="box" onclick="event.stopPropagation()">
-    <h3 style="margin-top:0; color:var(--gold);">Edit Bot #<span id="eb-id"></span></h3>
-    <label for="eb-name">Name</label>
-    <input id="eb-name" type="text" maxlength="16">
-    <label>Stakes (ETB)</label>
-    <div class="stake-checks" style="justify-content:center;" id="eb-stakes">
-      <label class="stake-chip"><input type="checkbox" class="eb-stake" value="10"> 10</label>
-      <label class="stake-chip"><input type="checkbox" class="eb-stake" value="20"> 20</label>
-      <label class="stake-chip"><input type="checkbox" class="eb-stake" value="50"> 50</label>
-      <label class="stake-chip"><input type="checkbox" class="eb-stake" value="100"> 100</label>
-    </div>
-    <label for="eb-add-games">Add games to current games (<span id="eb-cur">0</span>)</label>
-    <input id="eb-add-games" type="number" min="0" max="1000" value="0">
-    <div class="row" style="justify-content:center; margin-top:14px;">
-      <button class="btn" onclick="saveBotEdit()">Save</button>
-      <button class="btn red" onclick="stopBotEdit()">Stop bot</button>
-      <button class="btn grey" onclick="$('bot-edit-overlay').style.display='none'">Close</button>
-    </div>
+    <section id="tab-history" class="card" style="display:none">
+      <table><thead><tr><th>When</th><th>Room</th><th>Game</th><th>Players</th><th>Balls</th><th>Winner</th><th>Pot</th><th>Prize</th><th>House</th></tr></thead><tbody id="hist-rows"></tbody></table>
+    </section>
   </div>
 </div>
 
-<!-- receipt viewer -->
-<div class="overlay" id="rc-overlay" onclick="this.style.display='none'">
-  <div class="box" style="max-width:520px;" onclick="event.stopPropagation()">
-    <h3 style="margin-top:0; color:var(--gold);">Receipt</h3>
-    <div id="rc-body" class="muted">Loading…</div>
-    <div class="row" style="justify-content:center; margin-top:12px;"><button class="btn grey" onclick="$('rc-overlay').style.display='none'">Close</button></div>
-  </div>
-</div>
-
-<!-- temp password popup -->
-<div class="overlay" id="pw-overlay">
-  <div class="box">
-    <h3 style="margin-top:0; color:var(--gold);">Password reset</h3>
-    <div>New temporary password for <b id="pw-user"></b>:</div>
-    <div class="temp" id="pw-temp"></div>
-    <div class="muted">Send it to the player. It is shown only once and they are logged out everywhere.</div>
-    <div class="row" style="justify-content:center; margin-top:14px;">
-      <button class="btn" onclick="copyTemp()">Copy</button>
-      <button class="btn grey" onclick="$('pw-overlay').style.display='none'">Close</button>
+<div id="bot-edit-overlay" class="overlay-box" style="display:none">
+  <div class="modal-card">
+    <h3 style="margin:0 0 10px">Edit Bot #<span id="edit-bot-id"></span></h3>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <label>Name <input id="edit-bot-name" maxlength="16" style="width:100%"></label>
+      <label>Add games <input id="edit-bot-add-games" type="number" min="0" max="1000" value="0" style="width:100%"></label>
+      <div class="row">
+        <span class="muted">Stakes:</span>
+        <label class="row"><input type="checkbox" class="edit-bot-stake" value="10"> 10</label>
+        <label class="row"><input type="checkbox" class="edit-bot-stake" value="20"> 20</label>
+        <label class="row"><input type="checkbox" class="edit-bot-stake" value="50"> 50</label>
+        <label class="row"><input type="checkbox" class="edit-bot-stake" value="100"> 100</label>
+      </div>
+      <div class="row" style="justify-content:flex-end;margin-top:6px">
+        <button type="button" onclick="closeBotEdit()">Cancel</button>
+        <button class="danger" type="button" onclick="stopSingleBot()">Stop bot</button>
+        <button class="primary" type="button" onclick="saveBotEdit()">Save</button>
+      </div>
     </div>
   </div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
-let token = localStorage.getItem('bingo_token') || '';
-let currentTab = 'rooms', timers = [], settingsMeta = null;
-let botsCache = [], editingBotId = null, botConfigLoaded = false;
+let token = localStorage.getItem('bingoToken') || '';
+let activeTab = 'overview';
+let activeChatUser = '';
+let payCache = null;
+let botsCache = [];
+let botStateCache = { triggered: false, paused: false, addCount: 10, gamesPerBot: 5, stakes: ['10', '20', '50', '100'] };
+let botConfigLoaded = false;
+let editingBotId = null;
 
-async function api(method, path, body) {
-  const headers = {};
-  if (token) headers.Authorization = 'Bearer ' + token;
-  if (body) headers['Content-Type'] = 'application/json';
-  let r, data = {};
-  try { r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
-  catch (_) { throw new Error('Cannot reach the server.'); }
-  try { data = await r.json(); } catch (_) {}
-  if (r.status === 401) { showLogin('Session expired. Log in again.'); throw new Error('Not logged in.'); }
-  if (r.status === 403 && /admin/i.test(data.error || '')) { showDenied(); throw new Error(data.error); }
-  if (!r.ok) throw new Error(data.error || 'Something went wrong.');
+function setMsg(id, text, ok) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.className = 'msg ' + (text ? (ok ? 'ok' : 'err') : '');
+}
+function fmtTime(t) { return t ? new Date(t).toLocaleString() : '—'; }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { showLogin(); throw new Error('Signed out.'); }
+  if (!res.ok) throw new Error(data.error || 'Request failed.');
   return data;
 }
-function setMsg(id, text, ok) { const e = $(id); e.textContent = text || ''; e.className = 'msg ' + (text ? (ok ? 'ok' : 'err') : ''); }
-
 function showLogin(msg) {
-  stopPolling(); $('app').style.display = 'none'; $('login').style.display = 'block';
-  $('login-form').style.display = 'block';
-  $('login-note').textContent = 'Log in with an admin account.';
-  $('login-msg').textContent = msg || '';
+  token = '';
+  localStorage.removeItem('bingoToken');
+  $('app-view').style.display = 'none';
+  $('login-view').style.display = 'block';
+  if (msg) $('l-msg').textContent = msg;
 }
-function showDenied() {
-  stopPolling(); $('app').style.display = 'none'; $('login').style.display = 'block';
-  $('login-form').style.display = 'none';
-  $('login-note').textContent = 'This account is not an admin.';
-  $('login-msg').innerHTML = '<button class="btn grey" onclick="logout()">Log out</button>';
+async function showApp(me) {
+  $('login-view').style.display = 'none';
+  $('app-view').style.display = 'block';
+  $('who').textContent = me.username;
+  await loadTab(activeTab);
+  pollMsgBadge();
 }
-async function doLogin() {
-  const username = $('lUser').value.trim(), password = $('lPass').value;
-  $('login-msg').textContent = ''; $('lBtn').disabled = true;
+
+$('login-form').onsubmit = async e => {
+  e.preventDefault();
+  $('l-msg').textContent = '';
   try {
-    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
-    const d = await r.json().catch(() => ({}));
+    const r = await fetch('/api/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('l-user').value.trim(), password: $('l-pass').value })
+    });
+    const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Login failed.');
-    token = d.token; localStorage.setItem('bingo_token', token); $('lPass').value = '';
-    start();
-  } catch (e) { $('login-msg').textContent = e.message; }
-  $('lBtn').disabled = false;
-}
-['lUser', 'lPass'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); }));
-async function logout() {
-  try { await fetch('/api/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }); } catch (_) {}
-  token = ''; localStorage.removeItem('bingo_token'); showLogin();
-}
+    if (!d.isAdmin) throw new Error('This account is not an admin.');
+    token = d.token;
+    localStorage.setItem('bingoToken', token);
+    await showApp(d);
+  } catch (err) { $('l-msg').textContent = err.message; }
+};
+$('logout-btn').onclick = () => { fetch('/api/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }); showLogin(); };
+$('refresh-btn').onclick = () => { if (activeTab === 'bots') botConfigLoaded = false; loadTab(activeTab); };
 
-async function start() {
-  if (!token) return showLogin();
-  try {
-    const me = await api('GET', '/api/me');
-    if (!me.isAdmin) return showDenied();
-    $('me').textContent = me.username;
-    $('login').style.display = 'none'; $('app').style.display = 'block';
-    openTab(currentTab);
-  } catch (_) {}
-}
+$('tabs').onclick = e => {
+  const btn = e.target.closest('.tab');
+  if (!btn) return;
+  activeTab = btn.dataset.tab;
+  for (const b of $('tabs').querySelectorAll('.tab')) b.classList.toggle('active', b === btn);
+  for (const s of document.querySelectorAll('[id^="tab-"]')) s.style.display = s.id === 'tab-' + activeTab ? 'block' : 'none';
+  loadTab(activeTab);
+};
 
-function stopPolling() { timers.forEach(clearInterval); timers = []; }
-function openTab(name) {
-  currentTab = name; stopPolling();
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === 'panel-' + name));
-  loadOverview(); timers.push(setInterval(loadOverview, 10000));
-  if (name === 'rooms') { loadRooms(); timers.push(setInterval(loadRooms, 3000)); }
-  if (name === 'accounts') loadUsers();
-  if (name === 'bots') { botConfigLoaded = false; loadBots(true); timers.push(setInterval(() => loadBots(false), 4000)); }
-  if (name === 'payments') { document.querySelectorAll('.why').forEach(x => x.remove()); loadPayments(); timers.push(setInterval(loadPayments, 5000)); }
-  if (name === 'announce') buildAnnounce();
-  if (name === 'settings') { loadSettings(); loadPatterns(); loadPay(); }
-  if (name === 'messages') inbox($('m-host'), api, true);
-  if (name === 'history') loadHistory();
+async function loadTab(tab) {
+  if (tab === 'overview') return loadOverview();
+  if (tab === 'payments') return loadPayments();
+  if (tab === 'users') return loadUsers();
+  if (tab === 'rooms') return loadRooms();
+  if (tab === 'bots') return loadBots();
+  if (tab === 'messages') return loadChats();
+  if (tab === 'patterns') return loadPatterns();
+  if (tab === 'settings') return loadSettings();
+  if (tab === 'history') return loadHistory();
 }
-$('tabs').addEventListener('click', e => { if (e.target.dataset.tab) openTab(e.target.dataset.tab); });
 
 async function loadOverview() {
+  const d = await api('GET', '/api/admin/overview');
+  const cards = [
+    ['Users', d.users], ['Banned', d.banned], ['Online', d.online], ['In rooms', d.inRooms],
+    ['Pending payments', d.pendingPayments], ['Games (24h)', d.gamesToday], ['Games (total)', d.gamesTotal],
+    ['House (24h)', d.house24h + ' ETB'], ['House (total)', d.houseTotal + ' ETB']
+  ];
+  $('tab-overview').innerHTML = '<div class="grid">' + cards.map(([k, v]) =>
+    `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('') + '</div>';
+}
+
+async function loadPayments() {
+  const [pay, d] = await Promise.all([api('GET', '/api/admin/pay'), api('GET', '/api/admin/payments')]);
+  payCache = pay;
+  fillPayForm();
+  $('pay-pending').innerHTML = d.pending.length ? d.pending.map(t => {
+    const det = [t.method, t.holder, t.account, t.ref && ('Ref ' + t.ref)].filter(Boolean).map(esc).join(' · ');
+    const rc = t.receipt ? `<button type="button" onclick="viewReceipt('${esc(t.id)}')">Receipt</button>` : '';
+    return `<tr><td>${fmtTime(t.created)}</td><td>${esc(t.username)}</td><td>${t.type}</td><td>${t.amount} ETB</td><td>${det}</td>
+      <td class="row">${rc}<button class="ok" onclick="resolvePay('${esc(t.id)}','approve')">Approve</button>
+      <button class="danger" onclick="resolvePay('${esc(t.id)}','reject')">Reject</button></td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="muted">None</td></tr>';
+  $('pay-recent').innerHTML = d.recent.map(t =>
+    `<tr><td>${fmtTime(t.updated || t.created)}</td><td>${esc(t.username)}</td><td>${t.type}</td><td>${t.amount} ETB</td>
+     <td><span class="pill ${t.status === 'approved' ? 'ok' : 'bad'}">${t.status}</span></td><td>${esc(t.by || '—')}</td></tr>`
+  ).join('');
+}
+function fillPayForm() {
+  if (!payCache) return;
+  const b = $('pay-bank').value;
+  $('pay-name').value = payCache[b + 'Name'] || payCache.holder || '';
+  $('pay-num').value = payCache[b] || '';
+}
+$('pay-bank').onchange = fillPayForm;
+$('pay-form').onsubmit = async e => {
+  e.preventDefault();
   try {
-    const o = await api('GET', '/api/admin/overview');
-    const box = (n, l) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`;
-    const pb = $('pay-badge'); pb.textContent = o.pendingPayments; pb.style.display = o.pendingPayments ? 'inline-block' : 'none';
-    $('stats').innerHTML = box(o.online, 'Online now') + box(o.inRooms, 'In rooms') + box(o.users, 'Accounts') +
-      box(o.pendingPayments, 'Pending payments') + box(o.banned, 'Banned') + box(o.house24h + ' / ' + o.houseTotal, 'House ETB (24h / all)') + box(o.gamesToday, 'Games (24h)') + box(o.gamesTotal, 'Games logged');
-  } catch (_) {}
+    await api('POST', '/api/admin/pay', { bank: $('pay-bank').value, name: $('pay-name').value, number: $('pay-num').value });
+    setMsg('pay-msg', 'Saved.', true);
+    loadPayments();
+  } catch (err) { setMsg('pay-msg', err.message, false); }
+};
+async function resolvePay(id, action) {
+  const reason = action === 'reject' ? prompt('Reason (optional):') : null;
+  if (action === 'reject' && reason === null) return;
+  try { await api('POST', '/api/admin/payments/resolve', { id, action, reason }); loadPayments(); }
+  catch (err) { alert(err.message); }
+}
+async function viewReceipt(id) {
+  const r = await fetch('/api/admin/receipt/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) return alert('Could not load receipt.');
+  const url = URL.createObjectURL(await r.blob());
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-// ---------- bots ----------
-function toggleAddBotPanel() {
-  $('bot-options').classList.toggle('open');
+async function loadUsers() {
+  const q = $('u-search').value.trim();
+  const d = await api('GET', '/api/admin/users?q=' + encodeURIComponent(q));
+  $('u-count').textContent = `${d.users.length} of ${d.total}`;
+  $('u-rows').innerHTML = d.users.map(u => {
+    const state = u.banned ? '<span class="pill bad">banned</span>'
+      : u.online ? `<span class="pill ok">room ${esc(u.room || 'lobby')}</span>`
+      : '<span class="pill muted">offline</span>';
+    const actions = u.isAdmin ? '<span class="muted">admin</span>' : `
+      <button onclick="adjustBal('${esc(u.username)}','add')">+ETB</button>
+      <button onclick="adjustBal('${esc(u.username)}','remove')">-ETB</button>
+      <button class="${u.banned ? 'ok' : 'warn'}" onclick="banUser('${esc(u.username)}',${!u.banned})">${u.banned ? 'Unban' : 'Ban'}</button>
+      <button onclick="resetPw('${esc(u.username)}')">Reset pw</button>
+      <button class="danger" onclick="delUser('${esc(u.username)}')">Delete</button>`;
+    return `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.phone || '—')}</td><td>${u.balance}</td>
+      <td>${state}</td><td>${fmtTime(u.lastLogin)}</td><td class="row">${actions}</td></tr>`;
+  }).join('');
 }
-function selectedBotStakes(selector) {
-  return [...document.querySelectorAll(selector + ':checked')].map(el => el.value);
+$('u-find').onclick = loadUsers;
+$('u-search').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); loadUsers(); } };
+async function adjustBal(username, action) {
+  const amount = Number(prompt(`${action === 'add' ? 'Add' : 'Remove'} ETB for ${username}:`));
+  if (!amount) return;
+  try { await api('POST', '/api/admin/users/balance', { username, action, amount }); loadUsers(); }
+  catch (err) { setMsg('u-msg', err.message, false); }
 }
-function renderBotsUI(data, syncInputs = false) {
-  botsCache = data.bots || [];
-  const st = data.state || {};
-  const activeStakes = Array.isArray(st.stakes) && st.stakes.length ? st.stakes : ['10', '20', '50', '100'];
+async function banUser(username, banned) {
+  if (!confirm(`${banned ? 'Ban' : 'Unban'} ${username}?`)) return;
+  try { await api('POST', '/api/admin/users/ban', { username, banned }); loadUsers(); }
+  catch (err) { setMsg('u-msg', err.message, false); }
+}
+async function resetPw(username) {
+  if (!confirm(`Reset password for ${username}?`)) return;
+  try {
+    const d = await api('POST', '/api/admin/users/reset-password', { username });
+    setMsg('u-msg', `Temporary password for ${d.username}: ${d.tempPassword}`, true);
+  } catch (err) { setMsg('u-msg', err.message, false); }
+}
+async function delUser(username) {
+  if (!confirm(`Delete ${username}? This cannot be undone.`)) return;
+  try { await api('POST', '/api/admin/users/delete', { username }); loadUsers(); }
+  catch (err) { setMsg('u-msg', err.message, false); }
+}
 
-  if (syncInputs || !botConfigLoaded) {
-    $('botAddCount').value = st.addCount || 10;
-    $('botGamesCount').value = st.gamesPerBot || 5;
-    document.querySelectorAll('.bot-stake').forEach(cb => {
-      cb.checked = activeStakes.includes(cb.value);
-    });
+async function loadRooms() {
+  const rooms = await api('GET', '/api/admin/rooms');
+  $('rooms-grid').innerHTML = rooms.map(r => {
+    const players = r.players.length ? r.players.map(p => {
+      const label = p.isBot ? `${p.username} [BOT]` : p.username;
+      const kickArg = p.isBot ? `'${esc(p.username)}','${esc(p.playerId)}'` : `'${esc(p.username)}',''`;
+      return `<li>${esc(label)} (${p.cards} cards, ${p.connected ? 'online' : 'away'})
+        <button onclick="kickPlayer('${r.id}',${kickArg})">Kick</button></li>`;
+    }).join('') : '<li class="muted">Empty</li>';
+    return `<div class="room-card">
+      <div class="row" style="justify-content:space-between"><b>${esc(r.name)}</b><span class="pill muted">${r.phase}</span></div>
+      <div class="muted" style="margin:4px 0 8px">Game #${r.game} · Timer ${r.timer}s · Pot ${r.pot} ETB · Prize ${r.prize} ETB · Balls ${r.called.length}</div>
+      <ul style="margin:0 0 10px;padding-left:18px">${players}</ul>
+      <button class="warn" onclick="resetRoom('${r.id}')">Reset room</button>
+    </div>`;
+  }).join('');
+}
+async function resetRoom(roomId) {
+  if (!confirm(`Reset Room ${roomId}?`)) return;
+  await api('POST', '/api/admin/rooms/reset', { roomId });
+  loadRooms();
+}
+async function kickPlayer(roomId, username, playerId) {
+  if (!confirm(`Kick ${username} from Room ${roomId}?`)) return;
+  await api('POST', '/api/admin/rooms/kick', { roomId, username, playerId });
+  loadRooms();
+}
+$('ann-send').onclick = async () => {
+  try {
+    const d = await api('POST', '/api/admin/announce', { roomId: $('ann-room').value, message: $('ann-text').value });
+    $('ann-text').value = '';
+    setMsg('ann-msg', `Sent to ${d.reached} connection(s).`, true);
+  } catch (err) { setMsg('ann-msg', err.message, false); }
+};
+
+// Bots tab
+function botPill(status) {
+  if (status === 'active') return '<span class="pill ok">active</span>';
+  if (status === 'paused') return '<span class="pill warn">paused</span>';
+  if (status === 'stopped') return '<span class="pill bad">stopped</span>';
+  return '<span class="pill muted">idle</span>';
+}
+
+function syncBotConfigForm(st) {
+  $('bot-add-count').value = st.addCount || 10;
+  $('bot-games-count').value = st.gamesPerBot || 5;
+  const stakes = new Set(st.stakes || ['10', '20', '50', '100']);
+  for (const cb of document.querySelectorAll('.bot-stake-cb')) cb.checked = stakes.has(cb.value);
+}
+
+function renderBotsUI(d, forceResetForm = false) {
+  botsCache = Array.isArray(d.bots) ? d.bots : [];
+  botStateCache = d.state || botStateCache;
+  if (forceResetForm || !botConfigLoaded) {
+    syncBotConfigForm(botStateCache);
     botConfigLoaded = true;
   }
 
-  $('botPauseBtn').style.display = st.triggered ? '' : 'none';
-  $('botResumeBtn').style.display = st.triggered ? '' : 'none';
-  const enabledCount = botsCache.filter(b => b.enabled && b.gamesLeft > 0).length;
-  $('bot-status-line').textContent =
-    'Status: ' + (st.triggered ? (st.paused ? 'paused' : 'triggered / active') : 'idle') +
-    ' · Enabled: ' + enabledCount +
-    ' · Stakes: ' + activeStakes.join(', ') + ' ETB';
+  const activeCount = botsCache.filter(b => b.enabled && b.status === 'active').length;
+  const pausedCount = botsCache.filter(b => b.status === 'paused').length;
+  const hasAnyBotActivity = botStateCache.triggered || botStateCache.paused || botsCache.some(b => b.enabled || b.gamesLeft > 0 || b.status === 'paused' || b.status === 'stopped');
 
-  $('bots-list').innerHTML = botsCache.map(b => {
-    const isActive = b.enabled && b.status === 'active';
-    const badgeCls = b.status === 'active' ? 'b-on' : b.status === 'paused' ? 'b-admin' : b.status === 'stopped' ? 'b-ban' : 'b-off';
-    const stakesLabel = Array.isArray(b.stakes) && b.stakes.length ? b.stakes.join(', ') : '—';
-    const toggleIcon = isActive ? '⏸️' : '▶️';
-    const toggleTitle = isActive ? 'Pause this bot' : 'Trigger / resume this bot';
-    const toggleCls = isActive ? 'pause' : 'play';
-    return `<tr>
+  $('bot-summary').textContent =
+    `State: ${botStateCache.paused ? 'Paused' : (botStateCache.triggered ? 'Active' : 'Idle')} · ` +
+    `Active: ${activeCount} · Paused: ${pausedCount} · Stakes: ${(botStateCache.stakes || []).join(', ')}`;
+
+  $('botTriggerBtn').style.display = hasAnyBotActivity ? 'none' : 'inline-block';
+  $('botPauseBtn').style.display = (hasAnyBotActivity && !botStateCache.paused) ? 'inline-block' : 'none';
+  $('botResumeBtn').style.display = (hasAnyBotActivity && botStateCache.paused) ? 'inline-block' : 'none';
+  $('botStopBtn').style.display = hasAnyBotActivity ? 'inline-block' : 'none';
+
+  $('bot-rows').innerHTML = botsCache.map(b => `
+    <tr>
       <td>${b.id}</td>
-      <td>${esc(b.name)}</td>
-      <td>${esc(stakesLabel)}</td>
+      <td><b>${esc(b.name)}</b></td>
+      <td>${botPill(b.status)}</td>
       <td>${b.gamesLeft}</td>
-      <td>${b.gamesPlayed}</td>
-      <td><span class="badge ${badgeCls}">${esc(b.status)}</span></td>
-      <td>
-        <div class="row" style="flex-wrap:nowrap;">
-          <button class="icon-btn ${toggleCls}" title="${toggleTitle}" onclick="toggleSingleBot(${b.id})">${toggleIcon}</button>
-          <button class="icon-btn" title="Edit bot" onclick="openBotEdit(${b.id})">✏️</button>
-        </div>
+      <td>${b.gamesPlayed || 0}</td>
+      <td>${esc((b.stakes || []).join(', '))}</td>
+      <td class="row">
+        <button type="button" onclick="toggleSingleBot(${b.id})">${b.enabled && b.status === 'active' ? 'Pause' : 'Activate'}</button>
+        <button type="button" onclick="openBotEdit(${b.id})">Edit</button>
       </td>
-    </tr>`;
-  }).join('');
+    </tr>
+  `).join('');
 }
-async function loadBots(syncInputs = false) {
-  try { renderBotsUI(await api('GET', '/api/admin/bots'), syncInputs); }
-  catch (e) { setMsg('bot-msg', e.message, false); }
+
+async function loadBots() {
+  const d = await api('GET', '/api/admin/bots');
+  renderBotsUI(d, false);
 }
+
+function toggleAddBotPanel() {
+  $('bot-options').classList.toggle('open');
+}
+
 async function saveBotConfig() {
-  const addCount = Number($('botAddCount').value);
-  const gamesPerBot = Number($('botGamesCount').value);
-  const stakes = selectedBotStakes('.bot-stake');
-  if (!stakes.length) return setMsg('bot-msg', 'Select at least one stake (10, 20, 50, or 100 ETB).', false);
+  const addCount = Number($('bot-add-count').value);
+  const gamesPerBot = Number($('bot-games-count').value);
+  const stakes = [...document.querySelectorAll('.bot-stake-cb')].filter(cb => cb.checked).map(cb => cb.value);
   try {
     const d = await api('POST', '/api/admin/bots/configure', { addCount, gamesPerBot, stakes });
-    renderBotsUI(d, true);
-    setMsg('bot-msg', `Configured ${addCount} bots for ${stakes.join(', ')} ETB (${gamesPerBot} games each).`, true);
-  } catch (e) { setMsg('bot-msg', e.message, false); }
+    renderBotsUI(d, false);
+    setMsg('bot-msg', `Configured ${addCount} bots for ${gamesPerBot} games on [${stakes.join(', ')}].`, true);
+  } catch (err) { setMsg('bot-msg', err.message, false); }
 }
+
 async function triggerBots() {
   try {
     const d = await api('POST', '/api/admin/bots/trigger', {});
     renderBotsUI(d, false);
-    setMsg('bot-msg', 'Bots triggered. Each bot will pick 1 random card during the countdown.', true);
-  } catch (e) { setMsg('bot-msg', e.message, false); }
+    setMsg('bot-msg', 'Bots triggered.', true);
+  } catch (err) { setMsg('bot-msg', err.message, false); }
 }
+
 async function pauseBots() {
   try {
     const d = await api('POST', '/api/admin/bots/pause', {});
     renderBotsUI(d, false);
     setMsg('bot-msg', 'Bots paused.', true);
-  } catch (e) { setMsg('bot-msg', e.message, false); }
+  } catch (err) { setMsg('bot-msg', err.message, false); }
 }
+
 async function resumeBots() {
   try {
     const d = await api('POST', '/api/admin/bots/resume', {});
     renderBotsUI(d, false);
     setMsg('bot-msg', 'Bots resumed.', true);
-  } catch (e) { setMsg('bot-msg', e.message, false); }
+  } catch (err) { setMsg('bot-msg', err.message, false); }
 }
+
+async function stopBots() {
+  try {
+    const d = await api('POST', '/api/admin/bots/stop', {});
+    $('bot-options').classList.remove('open');
+    closeBotEdit();
+    renderBotsUI(d, true);
+    setMsg('bot-msg', 'All bots stopped and reset to idle.', true);
+  } catch (err) { setMsg('bot-msg', err.message, false); }
+}
+
 async function toggleSingleBot(id) {
   try {
     const d = await api('POST', '/api/admin/bots/toggle', { id });
     renderBotsUI(d, false);
-    const label = d.bot.status === 'active' ? 'triggered / resumed' : 'paused';
-    setMsg('bot-msg', `Bot #${id} (${d.bot.name}) ${label}.`, true);
-  } catch (e) { setMsg('bot-msg', e.message, false); }
+  } catch (err) { setMsg('bot-msg', err.message, false); }
 }
+
 function openBotEdit(id) {
   const b = botsCache.find(x => x.id === id);
   if (!b) return;
   editingBotId = id;
-  $('eb-id').textContent = id;
-  $('eb-name').value = b.name;
-  $('eb-cur').textContent = b.gamesLeft;
-  $('eb-add-games').value = 0;
-  const bStakes = Array.isArray(b.stakes) && b.stakes.length ? b.stakes : ['10', '20', '50', '100'];
-  document.querySelectorAll('.eb-stake').forEach(cb => {
-    cb.checked = bStakes.includes(cb.value);
-  });
+  $('edit-bot-id').textContent = id;
+  $('edit-bot-name').value = b.name;
+  $('edit-bot-add-games').value = 0;
+  const set = new Set(b.stakes || []);
+  for (const cb of document.querySelectorAll('.edit-bot-stake')) cb.checked = set.has(cb.value);
   $('bot-edit-overlay').style.display = 'flex';
+}
+function closeBotEdit() {
+  editingBotId = null;
+  $('bot-edit-overlay').style.display = 'none';
 }
 async function saveBotEdit() {
   if (!editingBotId) return;
-  const stakes = selectedBotStakes('.eb-stake');
-  if (!stakes.length) return alert('Select at least one stake.');
+  const name = $('edit-bot-name').value.trim();
+  const addGames = Number($('edit-bot-add-games').value) || 0;
+  const stakes = [...document.querySelectorAll('.edit-bot-stake')].filter(cb => cb.checked).map(cb => cb.value);
   try {
-    const d = await api('POST', '/api/admin/bots/edit', {
-      id: editingBotId,
-      name: $('eb-name').value.trim(),
-      addGames: Number($('eb-add-games').value) || 0,
-      stakes
-    });
-    $('bot-edit-overlay').style.display = 'none';
+    const d = await api('POST', '/api/admin/bots/edit', { id: editingBotId, name, addGames, stakes });
+    closeBotEdit();
     renderBotsUI(d, false);
-    setMsg('bot-msg', `Updated bot #${editingBotId}.`, true);
-  } catch (e) { setMsg('bot-msg', e.message, false); }
+    setMsg('bot-msg', `Updated bot #${d.bot.id}.`, true);
+  } catch (err) { setMsg('bot-msg', err.message, false); }
 }
-async function stopBotEdit() {
+async function stopSingleBot() {
   if (!editingBotId) return;
   try {
     const d = await api('POST', '/api/admin/bots/edit', { id: editingBotId, stop: true });
-    $('bot-edit-overlay').style.display = 'none';
+    closeBotEdit();
     renderBotsUI(d, false);
-    setMsg('bot-msg', `Stopped bot #${editingBotId}.`, true);
-  } catch (e) { setMsg('bot-msg', e.message, false); }
+    setMsg('bot-msg', `Stopped bot #${d.bot.id}.`, true);
+  } catch (err) { setMsg('bot-msg', err.message, false); }
 }
 
-// ---------- live rooms ----------
-const ago = t => { if (!t) return 'never'; const m = Math.floor((Date.now() - t) / 60000); if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.floor(m / 60); return h < 24 ? h + ' h ago' : Math.floor(h / 24) + ' d ago'; };
-async function loadRooms() {
-  try {
-    const list = await api('GET', '/api/admin/rooms');
-    $('rooms').innerHTML = list.map(r => {
-      const live = r.phase === 'PLAYING';
-      const phase = live ? `<span class="badge b-on">LIVE ${r.called.length}/75</span>` : r.phase === 'ENDED' ? '<span class="badge b-off">ENDED</span>' : `<span class="badge b-admin">LOBBY ${r.timer}s</span>`;
-      const rows = r.players.length ? r.players.map(p => `<tr>
-          <td>${esc(p.username)} ${p.isBot ? '<span class="badge b-admin">BOT</span>' : ''} ${p.connected ? '' : '<span class="badge b-off">offline</span>'}</td>
-          <td>${p.cards} card${p.cards === 1 ? '' : 's'}${p.cardIds && p.cardIds.length ? ' <span class="muted">(' + p.cardIds.map(n => '#' + n).join(', ') + ')</span>' : ''}</td>
-          <td><button class="btn red" data-kick="${esc(r.id)}|${esc(p.username)}|${p.isBot ? esc(p.playerId) : ''}">Kick</button></td></tr>`).join('')
-        : '<tr><td colspan="3" class="muted">No players</td></tr>';
-      const balls = r.called.slice(-15).reverse().map(n => `<span class="chip">${n}</span>`).join('');
-      return `<div class="card">
-        <h3><span>${esc(r.name)} ${phase} <span class="muted">game #${r.game} · ${r.taken} cards · pot ${Number(r.pot || 0).toLocaleString()} · prize ${Number(r.prize || 0).toLocaleString()} ETB</span></span>
-          <button class="btn gold" data-reset="${esc(r.id)}">Reset room</button></h3>
-        ${balls ? `<div class="muted">Last called:</div><div class="chips">${balls}</div>` : ''}
-        <div class="tablewrap"><table><thead><tr><th>Player</th><th>Cards</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-      </div>`;
-    }).join('');
-  } catch (_) {}
+// Messages tab
+async function loadChats() {
+  const list = await api('GET', '/api/admin/chats');
+  $('chat-users').innerHTML = list.map(u => `
+    <div class="chat-user ${u.username === activeChatUser ? 'active' : ''}" onclick="openChat('${esc(u.username)}')">
+      <div class="row" style="justify-content:space-between"><b>${esc(u.username)}</b>${u.unread ? `<span class="pill warn">${u.unread}</span>` : ''}</div>
+      <div class="muted" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.text || 'No messages')}</div>
+    </div>
+  `).join('');
+  if (activeChatUser) openChat(activeChatUser);
 }
-$('rooms').addEventListener('click', async e => {
-  const reset = e.target.dataset.reset, kick = e.target.dataset.kick;
-  try {
-    if (reset) {
-      if (!confirm('Reset room ' + reset + '? The current game stops and everyone goes back to the lobby.')) return;
-      await api('POST', '/api/admin/rooms/reset', { roomId: reset });
-    } else if (kick) {
-      const [roomId, username, playerId] = kick.split('|');
-      if (!confirm('Kick ' + username + ' from room ' + roomId + '?')) return;
-      await api('POST', '/api/admin/rooms/kick', { roomId, username, playerId: playerId || undefined });
-    } else return;
-    loadRooms(); loadOverview();
-  } catch (err) { alert(err.message); }
-});
-
-// ---------- payments ----------
-async function loadPayments() {
-  if (document.querySelector('.why')) return;
-  try {
-    const d = await api('GET', '/api/admin/payments');
-    const type = t => t === 'deposit' ? '<span class="badge b-on">DEPOSIT</span>' : '<span class="badge b-admin">WITHDRAW</span>';
-    $('pay-pending').innerHTML = d.pending.length ? d.pending.map(t => `<tr>
-      <td>${new Date(t.created).toLocaleString()}</td><td>${esc(t.username)}</td><td>${type(t.type)}</td>
-      <td><b>${t.amount.toLocaleString()}</b></td>
-      <td>${t.method ? '<b>' + esc(t.method) + '</b><br>' : ''}${t.type === 'withdraw' ? 'Send to: <b>' + esc(t.account) + '</b> ' + esc(t.holder || '') : ((t.ref ? 'Ref: ' + esc(t.ref) + ' ' : '') + (t.receipt ? '<button class="btn grey" data-receipt="' + esc(t.id) + '">View receipt</button>' : (t.ref ? '' : '<span class="muted">nothing attached</span>')))}</td>
-      <td><div class="row">
-        <button class="btn" data-pay="${esc(t.id)}" data-act="approve">${t.type === 'deposit' ? 'Approve' : 'Paid'}</button>
-        <button class="btn red" data-pay="${esc(t.id)}" data-act="reject">Reject</button></div></td></tr>`).join('')
-      : '<tr><td colspan="6" class="muted">Nothing waiting.</td></tr>';
-    $('pay-recent').innerHTML = d.recent.length ? d.recent.map(t => `<tr>
-      <td>${new Date(t.updated || t.created).toLocaleString()}</td><td>${esc(t.username)}</td><td>${type(t.type)}</td>
-      <td>${t.amount.toLocaleString()}</td><td>${t.status === 'approved' ? '✅ approved' : '❌ rejected'}</td><td>${esc(t.by || '')}</td></tr>`).join('')
-      : '<tr><td colspan="6" class="muted">No history yet.</td></tr>';
-  } catch (_) {}
+async function openChat(username) {
+  activeChatUser = username;
+  $('chat-title').textContent = username;
+  $('chat-form').style.display = 'flex';
+  const d = await api('GET', '/api/admin/messages?user=' + encodeURIComponent(username));
+  $('chat-msgs').innerHTML = (d.list || []).map(m =>
+    `<div class="cmsg ${m.from}">${esc(m.text)}<div class="muted" style="font-size:10px">${fmtTime(m.time)}</div></div>`
+  ).join('');
+  $('chat-msgs').scrollTop = $('chat-msgs').scrollHeight;
+  pollMsgBadge();
 }
-async function showReceipt(id) {
-  $('rc-overlay').style.display = 'flex'; $('rc-body').textContent = 'Loading…';
-  try {
-    const r = await fetch('/api/admin/receipt/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } });
-    if (!r.ok) throw new Error('No receipt found.');
-    const url = URL.createObjectURL(await r.blob());
-    $('rc-body').innerHTML = '<img src="' + url + '" style="max-width:100%; max-height:70vh; border-radius:8px;" alt="Receipt">';
-  } catch (e) { $('rc-body').textContent = e.message; }
-}
-$('pay-pending').addEventListener('click', async e => {
-  if (e.target.dataset.receipt) return showReceipt(e.target.dataset.receipt);
-  const id = e.target.dataset.pay, act = e.target.dataset.act;
-  if (!id) return;
-  const cell = e.target.parentElement;
-  let why = cell.querySelector('.why');
-  if (act === 'approve') { if (!confirm('Confirm this request as done?')) return; }
-  else if (!why) {
-    why = document.createElement('input'); why.className = 'why'; why.maxLength = 200; why.placeholder = 'Reason, then press Reject again';
-    cell.appendChild(why); why.focus(); return;
-  } else if (!why.value.trim()) return setMsg('pay-msg', 'Write the reason first.', false);
-  const reason = act === 'reject' ? why.value : '';
-  document.querySelectorAll('.why').forEach(x => x.remove());
-  try { await api('POST', '/api/admin/payments/resolve', { id, action: act, reason }); setMsg('pay-msg', 'Done.', true); loadPayments(); loadOverview(); }
-  catch (err) { setMsg('pay-msg', err.message, false); loadPayments(); }
-});
-
-// ---------- accounts ----------
-let searchT;
-$('search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(loadUsers, 250); });
-async function loadUsers() {
-  try {
-    const d = await api('GET', '/api/admin/users?q=' + encodeURIComponent($('search').value.trim()));
-    $('acc-count').textContent = d.total > d.users.length ? `Showing ${d.users.length} of ${d.total}. Search to narrow down.` : `${d.total} account${d.total === 1 ? '' : 's'}`;
-    $('users').innerHTML = d.users.length ? d.users.map(u => {
-      const badges = (u.isAdmin ? '<span class="badge b-admin">ADMIN</span>' : '') + (u.banned ? '<span class="badge b-ban">BANNED</span>' : '') +
-        (u.online ? '<span class="badge b-on">ONLINE</span>' : '');
-      const actions = u.isAdmin ? '<span class="muted">—</span>' : `<div class="money" style="margin-bottom:6px;">
-          <input type="number" min="1" step="1" placeholder="Amount (ETB)">
-          <button class="btn" data-money="add" data-user="${esc(u.username)}">➕ ADD</button>
-          <button class="btn red" data-money="remove" data-user="${esc(u.username)}">➖ REMOVE</button></div><div class="row">
-          <button class="btn ${u.banned ? '' : 'red'}" data-ban="${esc(u.username)}" data-to="${u.banned ? 0 : 1}">${u.banned ? 'Unban' : 'Ban'}</button>
-          <button class="btn gold" data-pw="${esc(u.username)}">Reset password</button>
-          <button class="btn grey" data-del="${esc(u.username)}">Delete</button></div>`;
-      return `<tr><td>${esc(u.username)} ${badges}<div class="muted">${esc(u.phone || 'no phone')}</div></td><td>${Number(u.balance).toLocaleString()}</td><td>${new Date(u.created).toLocaleDateString()}</td><td>${esc(ago(u.lastLogin))}</td>
-        <td>${u.room ? 'Room ' + esc(u.room) : u.online ? 'Lobby' : '—'}</td><td>${actions}</td></tr>`;
-    }).join('') : '<tr><td colspan="6" class="muted">No accounts found.</td></tr>';
-  } catch (_) {}
-}
-$('users').addEventListener('click', async e => {
-  if (e.target.dataset.money) return changeMoney(e.target);
-  const t = e.target;
-  try {
-    if (t.dataset.ban) {
-      const ban = t.dataset.to === '1';
-      if (!confirm((ban ? 'Ban ' : 'Unban ') + t.dataset.ban + '?' + (ban ? ' They will be logged out right away.' : ''))) return;
-      await api('POST', '/api/admin/users/ban', { username: t.dataset.ban, banned: ban });
-      setMsg('acc-msg', t.dataset.ban + (ban ? ' banned.' : ' unbanned.'), true);
-    } else if (t.dataset.del) {
-      if (!confirm('Delete ' + t.dataset.del + ' permanently? This cannot be undone.')) return;
-      await api('POST', '/api/admin/users/delete', { username: t.dataset.del });
-      setMsg('acc-msg', t.dataset.del + ' deleted.', true);
-    } else if (t.dataset.pw) {
-      if (!confirm('Reset the password for ' + t.dataset.pw + '? They will be logged out everywhere.')) return;
-      const d = await api('POST', '/api/admin/users/reset-password', { username: t.dataset.pw });
-      $('pw-user').textContent = d.username; $('pw-temp').textContent = d.tempPassword; $('pw-overlay').style.display = 'flex';
-    } else return;
-    loadUsers(); loadOverview();
-  } catch (err) { setMsg('acc-msg', err.message, false); }
-});
-function copyTemp() {
-  const t = $('pw-temp').textContent;
-  if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
-}
-
-// ---------- announcements ----------
-async function buildAnnounce() {
-  if ($('annTarget').options.length) return;
-  try {
-    const rooms = await api('GET', '/api/admin/rooms');
-    $('annTarget').innerHTML = '<option value="all">Everyone (all rooms and lobby)</option>' + rooms.map(r => `<option value="${esc(r.id)}">${esc(r.name)} only</option>`).join('');
-  } catch (_) {}
-}
-$('annText').addEventListener('input', () => $('annCount').textContent = $('annText').value.length + '/200');
-async function sendAnnounce() {
-  const message = $('annText').value.trim();
-  if (!message) return setMsg('ann-msg', 'Write a message first.', false);
-  $('annBtn').disabled = true;
-  try {
-    const d = await api('POST', '/api/admin/announce', { message, roomId: $('annTarget').value });
-    setMsg('ann-msg', `Sent to ${d.reached} player${d.reached === 1 ? '' : 's'}.`, true);
-    $('annText').value = ''; $('annCount').textContent = '0/200';
-  } catch (e) { setMsg('ann-msg', e.message, false); }
-  $('annBtn').disabled = false;
-}
-
-// ---------- settings ----------
-const LABELS = {
-  JOIN_SECONDS: ['Lobby countdown (seconds)', 'How long players have to pick cards before a game starts.'],
-  CALL_MS: ['Time between balls (ms)', '3000 = one ball every 3 seconds. Applies from the next game.'],
-  RESET_MS: ['Pause after a win (ms)', 'How long the winner is shown before the room resets.'],
-  MIN_PLAYERS: ['Players needed to start', 'Players with locked cards needed when the countdown ends.'],
-  MAX_CARDS: ['Max cards per player', 'Applies to players who join a room from now on.'],
-  HOUSE_PERCENT: ['House share (%)', 'The house keeps this % of each round\'s pot; the winner gets the rest. Applies to the next payout.']
+$('chat-form').onsubmit = async e => {
+  e.preventDefault();
+  if (!activeChatUser) return;
+  await api('POST', '/api/admin/messages', { username: activeChatUser, text: $('chat-input').value.trim() });
+  $('chat-input').value = '';
+  openChat(activeChatUser);
 };
+async function pollMsgBadge() {
+  if (!token) return;
+  try {
+    const d = await api('GET', '/api/messages?peek=1');
+    const el = $('msg-badge');
+    el.textContent = d.unread || 0;
+    el.style.display = d.unread > 0 ? 'inline-block' : 'none';
+  } catch {}
+}
+
+// Patterns tab
 async function loadPatterns() {
+  const list = await api('GET', '/api/admin/patterns');
+  $('pat-grid').innerHTML = list.map(p => {
+    const set = new Set((p.shape || []).map(([c, r]) => `${c},${r}`));
+    const grid = Array.from({ length: 5 }, (_, r) =>
+      `<tr>${Array.from({ length: 5 }, (_, c) => `<td class="${set.has(`${c},${r}`) || (c === 2 && r === 2) ? 'on' : ''}"></td>`).join('')}</tr>`
+    ).join('');
+    return `<div class="pat">
+      <label><input type="checkbox" class="pat-cb" value="${esc(p.id)}" ${p.on ? 'checked' : ''}> ${esc(p.name)}</label>
+      <table class="mini">${grid}</table>
+      <div class="muted" style="font-size:12px">~${p.balls} balls · ${p.ways} ways</div>
+    </div>`;
+  }).join('');
+}
+$('pat-save').onclick = async () => {
+  const ids = [...document.querySelectorAll('.pat-cb')].filter(cb => cb.checked).map(cb => cb.value);
   try {
-    const list = await api('GET', '/api/admin/patterns');
-    $('pat-list').innerHTML = list.map(p => {
-      const set = new Set(p.shape.map(([c, r]) => r * 5 + c));
-      const dots = Array.from({ length: 25 }, (_, i) => `<i style="width:11px;height:11px;border-radius:2px;background:${set.has(i) ? '#16a34a' : '#8884'}"></i>`).join('');
-      return `<label style="display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #8883;">
-        <input type="checkbox" class="pat" value="${p.id}" ${p.on ? 'checked' : ''} style="width:auto;">
-        <span style="display:grid;grid-template-columns:repeat(5,11px);gap:2px;">${dots}</span>
-        <span>${esc(p.name)}<div class="hint">about ${p.balls} balls${p.ways > 1 ? ' · several positions count (one shown)' : ''}</div></span></label>`;
-    }).join('');
-  } catch (e) { setMsg('pat-msg', e.message, false); }
-}
-async function savePatterns() {
-  const ids = [...document.querySelectorAll('.pat:checked')].map(x => x.value);
-  try { await api('POST', '/api/admin/patterns', { ids }); setMsg('pat-msg', 'Saved.', true); }
-  catch (e) { setMsg('pat-msg', e.message, false); }
-}
-function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
-const clock = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-function chatBox(host, me, other, load, send) {
-  const list = el('div', 'chat-list'), pill = el('div', 'chat-pill'), input = el('input'), btn = el('button', '', '▶'), err = el('div');
-  input.placeholder = 'Message...'; input.maxLength = 500; err.style.color = '#ff9a9a';
-  pill.append(input, btn); host.replaceChildren(list, pill, err);
-  let seen = '';
-  const draw = async () => {
-    try {
-      const d = await load(), sig = JSON.stringify(d.list);
-      if (sig === seen) return;
-      seen = sig;
-      list.replaceChildren(...d.list.map(m => {
-        const mine = m.from === me, b = el('div', 'bub' + (mine ? ' me' : ''));
-        if (!mine) b.append(el('b', '', other));
-        const meta = el('small', '', clock(m.time));
-        if (mine) { const tick = el('i', '', '✓✓'); tick.style.color = m.read ? '#00ffcc' : '#777'; meta.append(tick); }
-        if (mine && me === 'admin') b.style.borderColor = '#3498db';
-        b.append(document.createTextNode(m.text), meta);
-        return b;
-      }));
-      list.scrollTop = list.scrollHeight;
-    } catch (e) { err.textContent = e.message; }
-  };
-  const go = async () => {
-    if (!input.value.trim() || btn.disabled) return;
-    btn.disabled = true; err.textContent = '';
-    try { await send(input.value); input.value = ''; await draw(); } catch (e) { err.textContent = e.message; }
-    btn.disabled = false;
-  };
-  btn.onclick = go; input.onkeydown = e => { if (e.key === 'Enter') go(); };
-  draw();
-  const timer = setInterval(() => host.contains(list) && list.isConnected ? draw() : clearInterval(timer), 5000);
-}
-function inbox(host, req, everyone) {
-  const list = el('div'); list.style.cssText = 'max-height:60vh;overflow-y:auto;';
-  host.replaceChildren(list);
-  const draw = async () => {
-    try {
-      const users = (await req('GET', '/api/admin/chats')).filter(u => everyone || u.time);
-      list.replaceChildren(...users.map(u => {
-        const row = el('button', 'in-row'), left = el('div'), name = el('b', '', u.username);
-        if (u.unread) name.append(el('span', 'dot', String(u.unread)));
-        left.append(name, el('small', '', u.text.slice(0, 40) || u.phone || 'No messages'));
-        row.append(left, el('small', '', u.time ? clock(u.time) : ''));
-        row.onclick = () => {
-          const back = el('button', 'in-row', '← ' + u.username + (u.phone ? ' · ' + u.phone : '')), box = el('div');
-          back.onclick = () => inbox(host, req, everyone);
-          host.replaceChildren(back, box);
-          chatBox(box, 'admin', u.username, () => req('GET', '/api/admin/messages?user=' + encodeURIComponent(u.username)),
-            text => req('POST', '/api/admin/messages', { username: u.username, text }));
-        };
-        return row;
-      }));
-      if (!users.length) list.textContent = 'No messages.';
-    } catch (e) { list.textContent = e.message; }
-  };
-  draw();
-  const timer = setInterval(() => list.isConnected ? draw() : clearInterval(timer), 5000);
-}
-let pay = {}, payBank = '';
-async function loadPay() {
-  try { pay = await api('GET', '/api/admin/pay'); if (payBank) pickPay(payBank); }
-  catch (e) { setMsg('p-msg', e.message, false); }
-}
-function pickPay(k) {
-  payBank = k;
-  $('p-info').textContent = pay[k + 'Name'] + ' · ' + pay[k];
-  $('p-view').style.display = 'block'; $('p-edit').style.display = 'none';
-  document.querySelectorAll('[data-bank]').forEach(b => { b.style.borderColor = b.dataset.bank === k ? '#f1c40f' : 'transparent'; });
-}
-function editPay() {
-  $('p-name').value = pay[payBank + 'Name']; $('p-number').value = pay[payBank];
-  $('p-view').style.display = 'none'; $('p-edit').style.display = 'block';
-}
-async function savePay() {
-  if (!confirm('Change where players send money?')) return;
-  try { await api('POST', '/api/admin/pay', { bank: payBank, name: $('p-name').value, number: $('p-number').value }); setMsg('p-msg', 'Saved.', true); await loadPay(); }
-  catch (e) { setMsg('p-msg', e.message, false); }
-}
-async function changeMoney(btn) {
-  const box = btn.closest('.money'), amount = Number(box.querySelector('input').value), { user, money } = btn.dataset;
-  if (!Number.isInteger(amount) || amount < 1) return alert('Enter a whole amount.');
-  if (!confirm((money === 'add' ? 'Add ' : 'Remove ') + amount + ' ETB — ' + user + '?')) return;
-  btn.disabled = true;
-  try { await api('POST', '/api/admin/users/balance', { username: user, amount, action: money }); loadUsers(); loadOverview(); }
-  catch (e) { alert(e.message); btn.disabled = false; }
-}
+    await api('POST', '/api/admin/patterns', { ids });
+    setMsg('pat-msg', 'Saved.', true);
+  } catch (err) { setMsg('pat-msg', err.message, false); }
+};
+
+// Settings tab
 async function loadSettings() {
-  try {
-    settingsMeta = await api('GET', '/api/admin/settings');
-    $('settings-form').innerHTML = Object.keys(LABELS).map(k => {
-      const [lo, hi] = settingsMeta.limits[k];
-      return `<div><label for="s-${k}">${esc(LABELS[k][0])}</label>
-        <input id="s-${k}" type="number" min="${lo}" max="${hi}" step="1" value="${settingsMeta.settings[k]}">
-        <div class="hint">${esc(LABELS[k][1])} (${lo}–${hi})</div></div>`;
-    }).join('');
-    setMsg('set-msg', '');
-  } catch (_) {}
+  const d = await api('GET', '/api/admin/settings');
+  const keys = Object.keys(d.defaults);
+  $('set-form').innerHTML = keys.map(k => {
+    const [lo, hi] = d.limits[k];
+    return `<div class="row" style="margin-bottom:10px">
+      <label style="width:180px"><b>${k}</b> <span class="muted">(${lo}–${hi})</span></label>
+      <input type="number" name="${k}" min="${lo}" max="${hi}" value="${d.settings[k]}" style="width:120px">
+    </div>`;
+  }).join('') + '<button class="primary" type="submit">Save settings</button>';
 }
-function fillDefaults() { if (!settingsMeta) return; for (const k in settingsMeta.defaults) $('s-' + k).value = settingsMeta.defaults[k]; setMsg('set-msg', 'Defaults filled in. Press SAVE to apply.', true); }
-async function saveSettings() {
+$('set-form').onsubmit = async e => {
+  e.preventDefault();
   const settings = {};
-  for (const k in LABELS) settings[k] = Number($('s-' + k).value);
-  $('setSave').disabled = true;
-  try { await api('POST', '/api/admin/settings', { settings }); setMsg('set-msg', 'Saved.', true); }
-  catch (e) { setMsg('set-msg', e.message, false); }
-  $('setSave').disabled = false;
-}
-
-// ---------- history ----------
-async function loadHistory() {
+  for (const inp of $('set-form').querySelectorAll('input[name]')) settings[inp.name] = Number(inp.value);
   try {
-    const list = await api('GET', '/api/admin/history');
-    $('hist-empty').textContent = list.length ? '' : 'No rounds finished yet.';
-    $('history').innerHTML = list.map(h => `<tr>
-      <td>${new Date(h.time).toLocaleString()}</td><td>${esc(h.room)}</td><td>#${h.game}</td>
-      <td>${h.winner ? '🏆 ' + esc(h.winner) : '<span class="muted">No winner</span>'}</td>
-      <td>${h.cardId || '—'}</td><td>${(h.pot || 0).toLocaleString()}</td><td>${(h.prize || 0).toLocaleString()}</td><td>${(h.house || 0).toLocaleString()}</td><td>${h.balls}/75</td><td>${h.players}</td></tr>`).join('');
-  } catch (_) {}
+    await api('POST', '/api/admin/settings', { settings });
+    setMsg('set-msg', 'Saved.', true);
+  } catch (err) { setMsg('set-msg', err.message, false); }
+};
+
+// History tab
+async function loadHistory() {
+  const rows = await api('GET', '/api/admin/history');
+  $('hist-rows').innerHTML = rows.map(h =>
+    `<tr><td>${fmtTime(h.time)}</td><td>${esc(h.room)}</td><td>#${h.game}</td><td>${h.players}</td><td>${h.balls}</td>
+     <td>${esc(h.winner || '—')}</td><td>${h.pot}</td><td>${h.prize}</td><td>${h.house}</td></tr>`
+  ).join('');
 }
 
-start();
+(async () => {
+  if (!token) return showLogin();
+  try {
+    const me = await api('GET', '/api/me');
+    if (!me.isAdmin) return showLogin('Admin access only.');
+    await showApp(me);
+  } catch { showLogin(); }
+  setInterval(pollMsgBadge, 15000);
+})();
 </script>
 </body>
 </html>
