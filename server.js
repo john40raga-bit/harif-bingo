@@ -481,9 +481,7 @@ function hasPendingBotTimer(botId) {
 }
 
 function pickBotCardCount(maxAllowed) {
-  const r = Math.random();
-  const desired = r < 0.50 ? 1 : r < 0.85 ? 2 : r < 0.95 ? 3 : 4;
-  return Math.max(1, Math.min(desired, S.MAX_CARDS, maxAllowed));
+  return maxAllowed > 0 ? 1 : 0;
 }
 
 function removeBotsFromRooms(botId, opts = {}) {
@@ -528,6 +526,7 @@ function botJoinAndPickCards(room, bot) {
   if (!available.length) return;
 
   const pickCount = pickBotCardCount(available.length);
+  if (!pickCount) return;
   const picked = shuffle(available).slice(0, pickCount);
   const stake = Number(room.id);
   const paid = picked.length * stake;
@@ -575,12 +574,10 @@ function scheduleBotsForJoiningRooms() {
     const candidates = joiningRooms.filter(r => bot.stakes.includes(r.id) && r.taken.size < CARD_COUNT);
     if (!candidates.length) continue;
 
-    // spread bots across their allowed stakes evenly (with random tie-breaking)
     shuffle(candidates);
     candidates.sort((a, b) => roomBotLoad(a) - roomBotLoad(b));
     const room = candidates[0];
 
-    // pick a random time inside the remaining card-choosing countdown
     const spanMs = Math.max(1000, (room.timer - 2) * 1000);
     const minDelayMs = room.timer <= 5 ? 400 : 1200;
     const maxDelayMs = Math.max(minDelayMs + 400, spanMs);
@@ -628,7 +625,6 @@ function resetRoom(room, roundPlayed = false) {
   clearBotJoinTimers(room);
   clearBotClaimTimers(room);
 
-  // Only count a played game for bots when the round actually ran to completion
   if (roundPlayed) {
     let botChanged = false;
     for (const p of room.players.values()) {
@@ -698,7 +694,6 @@ function startGame(room) {
       history: room.called.slice(-5)
     });
 
-    // Bot auto-claim with realistic human-like reaction delay on the winning ball
     if (botState.triggered && !botState.paused && room.phase === 'PLAYING' && room.called.length >= 4) {
       const freshLines = cid => room.rules.lines.filter(sh => sh.some(([c, r]) => cards[cid][c][r] === ball));
       const botPlayers = [...room.players.values()].filter(p => p.isBot && p.cardIds.length > 0);
@@ -1200,6 +1195,25 @@ app.post('/api/admin/bots/resume', requireAdmin, (_req, res) => {
   persistBots();
   scheduleBotsForJoiningRooms();
   res.json({ ok: true, bots, state: botState });
+});
+app.post('/api/admin/bots/toggle', requireAdmin, (req, res) => {
+  const id = Number(req.body && req.body.id);
+  if (!Number.isInteger(id) || id < 1 || id > 100) return res.status(404).json({ error: 'Bot not found.' });
+  const bot = bots[id - 1];
+  if (bot.enabled && bot.status === 'active') {
+    bot.status = 'paused';
+    for (const room of Object.values(rooms)) clearBotJoinTimers(room, id);
+  } else {
+    if (bot.gamesLeft <= 0) bot.gamesLeft = Math.max(1, botState.gamesPerBot || 5);
+    if (!bot.stakes.length) bot.stakes = [...botState.stakes];
+    bot.enabled = true;
+    bot.status = 'active';
+    botState.triggered = true;
+    botState.paused = false;
+  }
+  persistBots();
+  scheduleBotsForJoiningRooms();
+  res.json({ ok: true, bot, bots, state: botState });
 });
 app.post('/api/admin/bots/edit', requireAdmin, (req, res) => {
   const id = Number(req.body && req.body.id);
