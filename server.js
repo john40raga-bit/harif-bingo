@@ -52,13 +52,15 @@ function cleanStakes(input) {
   return [...new Set(arr.map(x => String(x).trim()).filter(x => ROOM_IDS.includes(x)))];
 }
 
-const botState = {
+const DEFAULT_BOT_STATE = () => ({
   triggered: false,
   paused: false,
   addCount: 10,
   gamesPerBot: 5,
   stakes: [...ROOM_IDS]
-};
+});
+
+const botState = DEFAULT_BOT_STATE();
 let bots = [];
 
 function createDefaultBots() {
@@ -414,6 +416,12 @@ const channel = id => `room_${id}`;
 const readyPlayers = room => [...room.players.values()].filter(p => p.cardIds.length > 0);
 const prizeOf = pot => Math.floor(pot * (100 - S.HOUSE_PERCENT) / 100);
 
+function emitTaken(room) {
+  const arr = [...room.taken];
+  io.to(channel(room.id)).emit('taken', arr);
+  io.to(channel(room.id)).emit('takenCount', arr.length);
+}
+
 function publicRoomState(room) {
   return {
     id: room.id,
@@ -508,7 +516,7 @@ function removeBotsFromRooms(botId, opts = {}) {
       changed = true;
       anyChanged = true;
     }
-    if (changed) io.to(channel(room.id)).emit('taken', [...room.taken]);
+    if (changed) emitTaken(room);
   }
   if (anyChanged) io.emit('rooms', Object.values(rooms).map(publicRoomState));
 }
@@ -543,7 +551,7 @@ function botJoinAndPickCards(room, bot) {
     paid
   });
 
-  io.to(channel(room.id)).emit('taken', [...room.taken]);
+  emitTaken(room);
   io.emit('rooms', Object.values(rooms).map(publicRoomState));
 }
 
@@ -655,7 +663,7 @@ function resetRoom(room, roundPlayed = false) {
     else { p.cardIds = []; p.paid = 0; p.blocked = new Set(); }
   }
   io.to(channel(room.id)).emit('newRound', { game: room.game, timer: room.timer, ...rulesNow() });
-  io.to(channel(room.id)).emit('taken', []);
+  emitTaken(room);
   io.emit('rooms', Object.values(rooms).map(publicRoomState));
   scheduleBotsForJoiningRooms();
 }
@@ -767,7 +775,7 @@ io.on('connection', socket => {
         if (room.phase === 'JOINING') refundPlayer(room, p);
         p.cardIds.forEach(id => room.taken.delete(id));
         room.players.delete(p.playerId);
-        io.to(channel(room.id)).emit('taken', [...room.taken]);
+        emitTaken(room);
         io.emit('rooms', Object.values(rooms).map(publicRoomState));
       } else {
         p.socketId = null;
@@ -798,6 +806,7 @@ io.on('connection', socket => {
     socket.emit('roomJoined', {
       room: publicRoomState(room),
       taken: [...room.taken],
+      takenCount: room.taken.size,
       called: room.called,
       cardIds: p.cardIds,
       blocked: [...(p.blocked || [])],
@@ -842,8 +851,8 @@ io.on('connection', socket => {
     p.cardIds.forEach(id => room.taken.delete(id));
     p.cardIds = ids;
     ids.forEach(id => room.taken.add(id));
-    socket.emit('cardsLocked', { cardIds: ids, cards: Object.fromEntries(ids.map(id => [id, cards[id]])) });
-    io.to(channel(room.id)).emit('taken', [...room.taken]);
+    socket.emit('cardsLocked', { cardIds: ids, takenCount: room.taken.size, cards: Object.fromEntries(ids.map(id => [id, cards[id]])) });
+    emitTaken(room);
     io.emit('rooms', Object.values(rooms).map(publicRoomState));
   });
 
@@ -863,7 +872,7 @@ io.on('connection', socket => {
     saveDb();
     notifyWallet(p.playerId);
     socket.emit('cardCancelled', p.cardIds);
-    io.to(channel(room.id)).emit('taken', [...room.taken]);
+    emitTaken(room);
     io.emit('rooms', Object.values(rooms).map(publicRoomState));
   });
 
@@ -1091,7 +1100,7 @@ function removePlayer(room, key, kickMessage, refund) {
     sock.data.roomId = null;
     if (kickMessage) sock.emit('kicked', { message: kickMessage });
   }
-  io.to(channel(room.id)).emit('taken', [...room.taken]);
+  emitTaken(room);
   io.emit('rooms', Object.values(rooms).map(publicRoomState));
   if (room.phase === 'PLAYING' && [...room.players.values()].every(x => !x.socketId)) { refundAll(room); resetRoom(room, false); }
   return true;
@@ -1194,6 +1203,22 @@ app.post('/api/admin/bots/resume', requireAdmin, (_req, res) => {
   for (const b of bots) if (b.enabled && b.gamesLeft > 0) b.status = 'active';
   persistBots();
   scheduleBotsForJoiningRooms();
+  res.json({ ok: true, bots, state: botState });
+});
+app.post('/api/admin/bots/stop', requireAdmin, (_req, res) => {
+  for (const room of Object.values(rooms)) {
+    clearBotJoinTimers(room);
+    clearBotClaimTimers(room);
+  }
+  removeBotsFromRooms(null);
+  const defaults = DEFAULT_BOT_STATE();
+  botState.triggered = defaults.triggered;
+  botState.paused = defaults.paused;
+  botState.addCount = defaults.addCount;
+  botState.gamesPerBot = defaults.gamesPerBot;
+  botState.stakes = [...defaults.stakes];
+  bots = createDefaultBots();
+  persistBots();
   res.json({ ok: true, bots, state: botState });
 });
 app.post('/api/admin/bots/toggle', requireAdmin, (req, res) => {
@@ -1548,7 +1573,7 @@ app.post('/api/admin/rooms/kick', requireAdmin, (req, res) => {
     }
     room.players.delete(pid);
     clearBotJoinTimers(room, bp.botId);
-    io.to(channel(room.id)).emit('taken', [...room.taken]);
+    emitTaken(room);
     io.emit('rooms', Object.values(rooms).map(publicRoomState));
     return res.json({ ok: true });
   }
