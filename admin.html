@@ -73,6 +73,8 @@
   .stake-chip { display:inline-flex; align-items:center; gap:6px; background:rgba(0,0,0,.45); border:1px solid var(--accent); border-radius:8px; padding:7px 11px; color:#fff; font-size:13px; font-weight:bold; cursor:pointer; margin:0; }
   .stake-chip input { width:auto; margin:0; accent-color:var(--accent); }
   .icon-btn { background:none; border:1px solid var(--accent); color:var(--accent); border-radius:6px; padding:4px 8px; cursor:pointer; font-size:13px; }
+  .icon-btn.pause { border-color:var(--gold); color:var(--gold); }
+  .icon-btn.play { border-color:var(--ok); color:var(--ok); }
 </style>
 </head>
 <body>
@@ -186,7 +188,7 @@
               <label class="stake-chip"><input type="checkbox" class="bot-stake" value="50" checked> 50 ETB</label>
               <label class="stake-chip"><input type="checkbox" class="bot-stake" value="100" checked> 100 ETB</label>
             </div>
-            <div class="hint">Bots are distributed across the checked stakes (one room per bot). Each bot picks 1–4 cards at a random moment during the countdown and counts into the room's cards, pot, and prize.</div>
+            <div class="hint">Bots are distributed across the checked stakes (one room per bot). Each bot picks 1 random card at a random moment during the countdown and counts into the room's locked cards, pot, and prize.</div>
           </div>
           <div class="row" style="margin-top:10px;">
             <button class="btn gold" onclick="saveBotConfig()">Apply</button>
@@ -197,7 +199,7 @@
 
         <div class="tablewrap" style="margin-top:10px;">
           <table>
-            <thead><tr><th>#</th><th>Name</th><th>Stakes</th><th>Current games</th><th>Played</th><th>Status</th><th>Edit</th></tr></thead>
+            <thead><tr><th>#</th><th>Name</th><th>Stakes</th><th>Current games</th><th>Played</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody id="bots-list"></tbody>
           </table>
         </div>
@@ -431,8 +433,12 @@ function renderBotsUI(data, syncInputs = false) {
     ' · Stakes: ' + activeStakes.join(', ') + ' ETB';
 
   $('bots-list').innerHTML = botsCache.map(b => {
+    const isActive = b.enabled && b.status === 'active';
     const badgeCls = b.status === 'active' ? 'b-on' : b.status === 'paused' ? 'b-admin' : b.status === 'stopped' ? 'b-ban' : 'b-off';
     const stakesLabel = Array.isArray(b.stakes) && b.stakes.length ? b.stakes.join(', ') : '—';
+    const toggleIcon = isActive ? '⏸️' : '▶️';
+    const toggleTitle = isActive ? 'Pause this bot' : 'Trigger / resume this bot';
+    const toggleCls = isActive ? 'pause' : 'play';
     return `<tr>
       <td>${b.id}</td>
       <td>${esc(b.name)}</td>
@@ -440,7 +446,12 @@ function renderBotsUI(data, syncInputs = false) {
       <td>${b.gamesLeft}</td>
       <td>${b.gamesPlayed}</td>
       <td><span class="badge ${badgeCls}">${esc(b.status)}</span></td>
-      <td><button class="icon-btn" title="Edit bot" onclick="openBotEdit(${b.id})">✏️</button></td>
+      <td>
+        <div class="row" style="flex-wrap:nowrap;">
+          <button class="icon-btn ${toggleCls}" title="${toggleTitle}" onclick="toggleSingleBot(${b.id})">${toggleIcon}</button>
+          <button class="icon-btn" title="Edit bot" onclick="openBotEdit(${b.id})">✏️</button>
+        </div>
+      </td>
     </tr>`;
   }).join('');
 }
@@ -463,7 +474,7 @@ async function triggerBots() {
   try {
     const d = await api('POST', '/api/admin/bots/trigger', {});
     renderBotsUI(d, false);
-    setMsg('bot-msg', 'Bots triggered. They will pick cards at random times during the countdown.', true);
+    setMsg('bot-msg', 'Bots triggered. Each bot will pick 1 random card during the countdown.', true);
   } catch (e) { setMsg('bot-msg', e.message, false); }
 }
 async function pauseBots() {
@@ -478,6 +489,14 @@ async function resumeBots() {
     const d = await api('POST', '/api/admin/bots/resume', {});
     renderBotsUI(d, false);
     setMsg('bot-msg', 'Bots resumed.', true);
+  } catch (e) { setMsg('bot-msg', e.message, false); }
+}
+async function toggleSingleBot(id) {
+  try {
+    const d = await api('POST', '/api/admin/bots/toggle', { id });
+    renderBotsUI(d, false);
+    const label = d.bot.status === 'active' ? 'triggered / resumed' : 'paused';
+    setMsg('bot-msg', `Bot #${id} (${d.bot.name}) ${label}.`, true);
   } catch (e) { setMsg('bot-msg', e.message, false); }
 }
 function openBotEdit(id) {
